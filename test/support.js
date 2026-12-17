@@ -86,11 +86,11 @@ function evalGitUtil(cwd, expression) {
   return result.stdout.trim();
 }
 
-function runCli(dir, args) {
+function runCli(dir, args, extraEnv = {}) {
   return spawnSync(process.execPath, ["index.js", ...args], {
     cwd: dir,
     encoding: "utf-8",
-    env: sandboxEnv(dir),
+    env: { ...sandboxEnv(dir), ...extraEnv },
   });
 }
 

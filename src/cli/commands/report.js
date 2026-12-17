@@ -4,7 +4,7 @@ const { copy } = require("copy-paste");
 
 const { NEXT_LINE_REGEXP } = require("../../../constants");
 const { getGitProjectDayReport, getGitRepoName } = require("../../../util/git");
-const { readData } = require("../../infra/store");
+const { readData, formatDate } = require("../../infra/store");
 const { renderReport } = require("../../domain/render");
 
 function registerReportCommand(program) {
@@ -13,7 +13,7 @@ function registerReportCommand(program) {
     .description("生成今日工作日志，并自动复制到剪贴板")
     .action(async () => {
       const data = await readData();
-      const today = new Date().toLocaleDateString();
+      const today = formatDate(new Date());
 
       // 筛选今日数据
       const todayNotes = data.notes.filter((n) => n.date === today);

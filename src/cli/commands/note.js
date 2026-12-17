@@ -1,6 +1,6 @@
 const chalk = require("chalk");
 
-const { readData, saveData } = require("../../infra/store");
+const { formatCreatedAt, formatDate, readData, saveData } = require("../../infra/store");
 
 function registerNoteCommand(program) {
   program
@@ -10,8 +10,7 @@ function registerNoteCommand(program) {
     .description('记录工作笔记：add "内容" | remove 序号 | list')
     .action(async (action, content) => {
       const data = await readData();
-      const today = new Date().toLocaleDateString();
-      const now = new Date().toLocaleTimeString();
+      const now = new Date();
 
       // 添加笔记
       if (action === "add") {
@@ -20,9 +19,10 @@ function registerNoteCommand(program) {
           return;
         }
         data.notes.push({
-          id: Date.now(),
-          date: today,
-          time: now,
+          id: now.getTime(),
+          createdAt: formatCreatedAt(now),
+          date: formatDate(now),
+          time: now.toLocaleTimeString(),
           content: content,
         });
         await saveData(data);
