@@ -5,8 +5,8 @@ const { execFileSync, spawnSync } = require("child_process");
 
 const ROOT = path.join(__dirname, "..");
 
-// 剪贴板在无图形环境不可用，用空实现替换 copy-paste，只验证报告文本
-const COPY_PASTE_STUB = "module.exports = { copy: async () => {} };\n";
+// 剪贴板在无图形环境不可用，用空实现替换 clipboardy，只验证报告文本
+const CLIPBOARD_STUB = "module.exports = { write: async () => {} };\n";
 
 // 沙箱复刻整个仓库时跳过的运行时目录
 const EXCLUDED_ENTRIES = new Set([".git", "node_modules", ".data", "test"]);
@@ -19,7 +19,7 @@ function dataDir(dir) {
   return path.join(dir, ".data");
 }
 
-// 数据层改造前先注入约定路径，当前代码不读取，CLI 仍写入沙箱内的 .data
+// 沙箱数据目录通过 WORK_REPORT_DATA_DIR 注入，避免写入仓库自身的 .data
 function sandboxEnv(dir) {
   return { ...process.env, WORK_REPORT_DATA_DIR: dataDir(dir) };
 }
@@ -39,17 +39,17 @@ function createSandbox() {
 
   if (fs.existsSync(sourceModules)) {
     for (const name of fs.readdirSync(sourceModules)) {
-      if (name.startsWith(".") || name === "copy-paste") continue;
+      if (name.startsWith(".") || name === "clipboardy") continue;
       fs.symlinkSync(path.join(sourceModules, name), path.join(targetModules, name), "dir");
     }
   }
 
-  const stubDir = path.join(targetModules, "copy-paste");
+  const stubDir = path.join(targetModules, "clipboardy");
   fs.mkdirSync(stubDir);
-  fs.writeFileSync(path.join(stubDir, "index.js"), COPY_PASTE_STUB);
+  fs.writeFileSync(path.join(stubDir, "index.js"), CLIPBOARD_STUB);
   fs.writeFileSync(
     path.join(stubDir, "package.json"),
-    JSON.stringify({ name: "copy-paste", version: "0.0.0", main: "index.js" }),
+    JSON.stringify({ name: "clipboardy", version: "0.0.0", main: "index.js" }),
   );
 
   return dir;

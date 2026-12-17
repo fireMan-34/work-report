@@ -1,6 +1,6 @@
 {
   "name": "@fireman34/work-report",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "全局工作记录工具：Git追踪+工作笔记+日报生成",
   "main": "index.js",
   "bin": {
@@ -33,10 +33,9 @@
   ],
   "license": "ISC",
   "dependencies": {
-    "chalk": "^3.0.0",
-    "commander": "^11.1.0",
-    "copy-paste": "^2.2.0",
-    "fs-extra": "^11.3.4"
+    "chalk": "^4.1.2",
+    "clipboardy": "^4.0.0",
+    "commander": "^11.1.0"
   },
   "engines": {
     "node": ">=20"

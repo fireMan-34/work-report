@@ -8,7 +8,7 @@ test("note 命令已注册到 CLI", () => {
   try {
     const result = support.runCli(dir, ["--help"]);
     assert.strictEqual(result.status, 0, result.stderr);
-    assert.ok(/^\s{2}note <action> \[content\]/m.test(result.stdout), result.stdout);
+    assert.ok(/^\s{2}note <action> \[content\.\.\.\]/m.test(result.stdout), result.stdout);
   } finally {
     support.cleanup(dir);
   }
@@ -18,7 +18,8 @@ test("note add 缺少内容时提示且不写入", () => {
   const dir = support.createSandbox();
   try {
     const result = support.runCli(dir, ["note", "add"]);
-    assert.ok(result.stdout.includes("请输入工作内容"), result.stdout);
+    assert.strictEqual(result.status, 2, result.stderr);
+    assert.ok(result.stderr.includes("请输入工作内容"), result.stderr);
     assert.deepStrictEqual(support.readMeta(dir).notes, []);
   } finally {
     support.cleanup(dir);
@@ -63,7 +64,8 @@ test("note remove 校验序号并删除指定笔记", () => {
     support.runCli(dir, ["note", "add", "第一条"]);
 
     const invalid = support.runCli(dir, ["note", "remove", "9"]);
-    assert.ok(invalid.stdout.includes("无效序号"), invalid.stdout);
+    assert.strictEqual(invalid.status, 2, invalid.stderr);
+    assert.ok(invalid.stderr.includes("无效序号"), invalid.stderr);
     assert.strictEqual(support.readMeta(dir).notes.length, 1);
 
     const removed = support.runCli(dir, ["note", "remove", "1"]);
@@ -78,7 +80,58 @@ test("note 无效动作给出错误提示", () => {
   const dir = support.createSandbox();
   try {
     const result = support.runCli(dir, ["note", "unknown"]);
-    assert.ok(result.stdout.includes("无效动作"), result.stdout);
+    assert.strictEqual(result.status, 2, result.stderr);
+    assert.ok(result.stderr.includes("无效动作"), result.stderr);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("note add 不带引号的多词内容不丢词", () => {
+  const dir = support.createSandbox();
+  try {
+    const result = support.runCli(dir, ["note", "add", "修复", "登录", "超时"]);
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.strictEqual(support.readMeta(dir).notes[0].content, "修复 登录 超时");
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("note list 顺序即删除序号（最新在前）", () => {
+  const dir = support.createSandbox();
+  try {
+    support.runCli(dir, ["note", "add", "第一条"]);
+    support.runCli(dir, ["note", "add", "第二条"]);
+
+    const list = support.runCli(dir, ["note", "list"]);
+    assert.ok(
+      list.stdout.indexOf("第二条") < list.stdout.indexOf("第一条"),
+      `最新应在最前：${list.stdout}`,
+    );
+
+    const removed = support.runCli(dir, ["note", "remove", "1"]);
+    assert.ok(removed.stdout.includes("删除笔记：第二条"), removed.stdout);
+    assert.deepStrictEqual(
+      support.readMeta(dir).notes.map((note) => note.content),
+      ["第一条"],
+    );
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("note remove 回显被删内容与记录时间", () => {
+  const dir = support.createSandbox();
+  try {
+    support.runCli(dir, ["note", "add", "带时间回显"]);
+    const note = support.readMeta(dir).notes[0];
+
+    const result = support.runCli(dir, ["note", "remove", "1"]);
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes("带时间回显"), result.stdout);
+    assert.ok(result.stdout.includes(note.date), result.stdout);
+    assert.ok(result.stdout.includes(note.time), result.stdout);
   } finally {
     support.cleanup(dir);
   }
