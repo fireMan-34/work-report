@@ -6,6 +6,7 @@ const { formatCreatedAt, readData } = require("../../infra/store");
 const { classifyCommits, summarizeFolded } = require("../../domain/classify");
 const { PERIOD_USAGE, formatDateKey, resolveRequestedPeriod } = require("../../domain/period");
 const { renderRangeReport, renderReport } = require("../../domain/render");
+const { withLangOption } = require("../lang");
 
 const CLIPBOARD_TIMEOUT = 3000;
 
@@ -92,7 +93,7 @@ async function shortlistCommits(projectPath, commits, options, folded) {
 }
 
 function registerReportCommand(program) {
-  program
+  const command = program
     .command("report")
     .argument("[period]", `日报/周报/月报区间：${PERIOD_USAGE}，缺省为今日`)
     .description("生成工作日报/周报/月报，并复制到剪贴板")
@@ -102,8 +103,9 @@ function registerReportCommand(program) {
     .option("--stdout", "只输出纯文本日报，不复制、不加分隔线")
     .option("--show-noise", "展示被折叠的噪音项（空提交/冗余合并/重复/自动快照）")
     .option("--no-classify", "关闭噪音识别，回退为原始提交列表")
-    .addHelpText("after", HELP_EXAMPLES)
-    .action(async (period, options) => {
+    .addHelpText("after", HELP_EXAMPLES);
+
+  withLangOption(command).action(async (period, options) => {
       let range;
       try {
         range = resolveRequestedPeriod(period, {

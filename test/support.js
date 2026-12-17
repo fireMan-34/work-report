@@ -19,9 +19,9 @@ function dataDir(dir) {
   return path.join(dir, ".data");
 }
 
-// 沙箱数据目录通过 WORK_REPORT_DATA_DIR 注入，避免写入仓库自身的 .data
+// 沙箱数据目录通过 WORK_REPORT_DATA_DIR 注入，避免写入仓库自身的 .data；语言固定为中文
 function sandboxEnv(dir) {
-  return { ...process.env, WORK_REPORT_DATA_DIR: dataDir(dir) };
+  return { ...process.env, WORK_REPORT_DATA_DIR: dataDir(dir), WORK_REPORT_LANG: "zh-CN" };
 }
 
 // 在临时目录复刻一份 CLI，避免测试写入仓库自身的 .data

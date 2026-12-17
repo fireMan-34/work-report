@@ -4,6 +4,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 
 const { readData, saveData } = require("../../infra/store");
+const { withLangOption } = require("../lang");
 
 // 校验当前目录是否为Git项目
 function isGitRepo() {
@@ -21,12 +22,13 @@ function confirmClear() {
 }
 
 function registerGitCommand(program) {
-  program
+  const command = program
     .command("git")
     .argument("<action>", "动作：add(添加追踪) / remove(移除追踪) / list(列出) / clear(清空)")
     .description("追踪当前路径的Git项目 | 移除追踪")
-    .option("-y, --yes", "清空追踪列表时跳过确认")
-    .action(async (action, options) => {
+    .option("-y, --yes", "清空追踪列表时跳过确认");
+
+  withLangOption(command).action(async (action, options) => {
       const data = await readData();
       const currentPath = process.cwd();
 
