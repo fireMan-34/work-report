@@ -4,23 +4,34 @@ const path = require("path");
 const { execFileSync, spawnSync } = require("child_process");
 
 const ROOT = path.join(__dirname, "..");
-const GIT_UTIL = path.join(ROOT, "util", "git.js");
 
-// 剪贴板在无图形环境不可用，用空实现替换 copy-paste，只验证报告文本
-const COPY_PASTE_STUB = "module.exports = { copy: async () => {} };\n";
+// 剪贴板在无图形环境不可用，用空实现替换 clipboardy，只验证报告文本
+const CLIPBOARD_STUB = "module.exports = { write: async () => {} };\n";
+
+// 沙箱复刻整个仓库时跳过的运行时目录
+const EXCLUDED_ENTRIES = new Set([".git", "node_modules", ".data", "test"]);
 
 function createTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "work-report-test-"));
+}
+
+function dataDir(dir) {
+  return path.join(dir, ".data");
+}
+
+// 沙箱数据目录通过 WORK_REPORT_DATA_DIR 注入，避免写入仓库自身的 .data
+function sandboxEnv(dir) {
+  return { ...process.env, WORK_REPORT_DATA_DIR: dataDir(dir) };
 }
 
 // 在临时目录复刻一份 CLI，避免测试写入仓库自身的 .data
 function createSandbox() {
   const dir = createTempDir();
 
-  fs.copyFileSync(path.join(ROOT, "index.js"), path.join(dir, "index.js"));
-  fs.copyFileSync(path.join(ROOT, "constants.js"), path.join(dir, "constants.js"));
-  fs.mkdirSync(path.join(dir, "util"));
-  fs.copyFileSync(GIT_UTIL, path.join(dir, "util", "git.js"));
+  for (const name of fs.readdirSync(ROOT)) {
+    if (EXCLUDED_ENTRIES.has(name)) continue;
+    fs.cpSync(path.join(ROOT, name), path.join(dir, name), { recursive: true });
+  }
 
   const sourceModules = path.join(ROOT, "node_modules");
   const targetModules = path.join(dir, "node_modules");
@@ -28,17 +39,17 @@ function createSandbox() {
 
   if (fs.existsSync(sourceModules)) {
     for (const name of fs.readdirSync(sourceModules)) {
-      if (name.startsWith(".") || name === "copy-paste") continue;
+      if (name.startsWith(".") || name === "clipboardy") continue;
       fs.symlinkSync(path.join(sourceModules, name), path.join(targetModules, name), "dir");
     }
   }
 
-  const stubDir = path.join(targetModules, "copy-paste");
+  const stubDir = path.join(targetModules, "clipboardy");
   fs.mkdirSync(stubDir);
-  fs.writeFileSync(path.join(stubDir, "index.js"), COPY_PASTE_STUB);
+  fs.writeFileSync(path.join(stubDir, "index.js"), CLIPBOARD_STUB);
   fs.writeFileSync(
     path.join(stubDir, "package.json"),
-    JSON.stringify({ name: "copy-paste", version: "0.0.0", main: "index.js" }),
+    JSON.stringify({ name: "clipboardy", version: "0.0.0", main: "index.js" }),
   );
 
   return dir;
@@ -54,40 +65,31 @@ function initGitRepo(dir, { author = "tester", email = "tester@example.com", rem
   }
 }
 
-function commit(dir, filename, message) {
+// committerDate 用于构造跨日期区间用例，如 2026-12-15T12:00:00+08:00
+function commit(dir, filename, message, committerDate) {
   fs.writeFileSync(path.join(dir, filename), `${message}\n`);
   execFileSync("git", ["add", filename], { cwd: dir });
-  execFileSync("git", ["commit", "-q", "-m", message], { cwd: dir });
+  const env = committerDate
+    ? { ...process.env, GIT_AUTHOR_DATE: committerDate, GIT_COMMITTER_DATE: committerDate }
+    : process.env;
+  execFileSync("git", ["commit", "-q", "-m", message], { cwd: dir, env });
 }
 
-// 让 util/git.js 在指定工作目录下执行，确保 git config 读到该仓库的本地配置
-function evalGitUtil(cwd, expression) {
-  const script = `console.log(require(${JSON.stringify(GIT_UTIL)}).${expression})`;
-  const result = spawnSync(process.execPath, ["-e", script], { cwd, encoding: "utf-8" });
-  if (result.status !== 0) {
-    throw new Error(`调用 util/git.js 失败: ${result.stderr || result.stdout}`);
-  }
-  return result.stdout.trim();
-}
-
-function runCli(dir, args) {
+function runCli(dir, args, extraEnv = {}) {
   return spawnSync(process.execPath, ["index.js", ...args], {
     cwd: dir,
     encoding: "utf-8",
+    env: { ...sandboxEnv(dir), ...extraEnv },
   });
 }
 
 function readMeta(dir) {
-  return JSON.parse(fs.readFileSync(path.join(dir, ".data", "meta.json"), "utf-8"));
-}
-
-function writeGitConfig(dir, content) {
-  fs.mkdirSync(path.join(dir, ".git"), { recursive: true });
-  fs.writeFileSync(path.join(dir, ".git", "config"), content);
+  return JSON.parse(fs.readFileSync(path.join(dataDir(dir), "meta.json"), "utf-8"));
 }
 
 function cleanup(dir) {
-  fs.rmSync(dir, { recursive: true, force: true });
+  // 沙箱子进程可能刚退出，重试避免 rmdir 偶发 EAGAIN
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 }
 
 module.exports = {
@@ -95,9 +97,7 @@ module.exports = {
   createSandbox,
   initGitRepo,
   commit,
-  evalGitUtil,
   runCli,
   readMeta,
-  writeGitConfig,
   cleanup,
 };

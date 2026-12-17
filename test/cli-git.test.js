@@ -1,5 +1,6 @@
-const assert = require("assert");
-const fs = require("fs");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const { test } = require("node:test");
 
 const support = require("./support");
 
@@ -8,7 +9,7 @@ test("git 命令已注册到 CLI", () => {
   try {
     const result = support.runCli(dir, ["--help"]);
     assert.strictEqual(result.status, 0, result.stderr);
-    assert.ok(/^\s{2}git <action>/m.test(result.stdout), result.stdout);
+    assert.ok(/^\s{2}git \[options\] <action>/m.test(result.stdout), result.stdout);
   } finally {
     support.cleanup(dir);
   }
@@ -18,7 +19,8 @@ test("git add 在非 Git 目录拒绝追踪", () => {
   const dir = support.createSandbox();
   try {
     const result = support.runCli(dir, ["git", "add"]);
-    assert.ok(result.stdout.includes("当前目录不是Git项目"), result.stdout);
+    assert.strictEqual(result.status, 2, result.stderr);
+    assert.ok(result.stderr.includes("当前目录不是Git项目"), result.stderr);
     assert.deepStrictEqual(support.readMeta(dir).gitProjects, []);
   } finally {
     support.cleanup(dir);
@@ -70,7 +72,7 @@ test("git list 输出已追踪项目，git clear 清空列表", () => {
     assert.ok(list.stdout.includes("Git项目追踪列表"), list.stdout);
     assert.ok(list.stdout.includes(fs.realpathSync(dir)), list.stdout);
 
-    const cleared = support.runCli(dir, ["git", "clear"]);
+    const cleared = support.runCli(dir, ["git", "clear", "--yes"]);
     assert.ok(cleared.stdout.includes("已清空Git项目追踪列表"), cleared.stdout);
     assert.deepStrictEqual(support.readMeta(dir).gitProjects, []);
   } finally {
@@ -82,7 +84,51 @@ test("git 无效动作给出错误提示", () => {
   const dir = support.createSandbox();
   try {
     const result = support.runCli(dir, ["git", "unknown"]);
-    assert.ok(result.stdout.includes("无效动作"), result.stdout);
+    assert.strictEqual(result.status, 2, result.stderr);
+    assert.ok(result.stderr.includes("无效动作"), result.stderr);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("--version 输出 package.json 中的版本号", () => {
+  const dir = support.createSandbox();
+  try {
+    const pkg = JSON.parse(fs.readFileSync("package.json", "utf-8"));
+    const result = support.runCli(dir, ["--version"]);
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.strictEqual(result.stdout.trim(), pkg.version);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("git clear 非交互环境未加 --yes 时按用法错误退出", () => {
+  const dir = support.createSandbox();
+  try {
+    support.initGitRepo(dir);
+    support.runCli(dir, ["git", "add"]);
+
+    const result = support.runCli(dir, ["git", "clear"]);
+    assert.strictEqual(result.status, 2, result.stderr);
+    assert.ok(result.stderr.includes("--yes"), result.stderr);
+    assert.strictEqual(support.readMeta(dir).gitProjects.length, 1);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("git clear --yes 直接清空且无告警输出", () => {
+  const dir = support.createSandbox();
+  try {
+    support.initGitRepo(dir);
+    support.runCli(dir, ["git", "add"]);
+
+    const result = support.runCli(dir, ["git", "clear", "--yes"]);
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes("已清空Git项目追踪列表"), result.stdout);
+    assert.strictEqual(result.stderr, "");
+    assert.deepStrictEqual(support.readMeta(dir).gitProjects, []);
   } finally {
     support.cleanup(dir);
   }

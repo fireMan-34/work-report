@@ -1,6 +1,6 @@
 {
   "name": "@fireman34/work-report",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "全局工作记录工具：Git追踪+工作笔记+日报生成",
   "main": "index.js",
   "bin": {
@@ -9,7 +9,7 @@
   "scripts": {
     "work-report": "node ./index.js",
     "postinstall": "node ./postinstall.js",
-    "test": "node ./test/run.js"
+    "test": "node --test test/cli-git.test.js test/cli-note.test.js test/cli-report.test.js test/classify.test.js test/period.test.js test/store.test.js test/util-git.test.js"
   },
   "author": "fireMan-34",
   "repository": {
@@ -21,7 +21,7 @@
     "index.js",
     "postinstall.js",
     "constants.js",
-    "util",
+    "src",
     "README.md"
   ],
   "keywords": [
@@ -33,12 +33,11 @@
   ],
   "license": "ISC",
   "dependencies": {
-    "chalk": "^3.0.0",
-    "commander": "^11.1.0",
-    "copy-paste": "^2.2.0",
-    "fs-extra": "^11.3.4"
+    "chalk": "^4.1.2",
+    "clipboardy": "^4.0.0",
+    "commander": "^11.1.0"
   },
   "engines": {
-    "node": ">=16"
+    "node": ">=20"
   }
 }
