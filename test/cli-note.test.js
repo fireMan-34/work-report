@@ -8,7 +8,7 @@ test("note 命令已注册到 CLI", () => {
   try {
     const result = support.runCli(dir, ["--help"]);
     assert.strictEqual(result.status, 0, result.stderr);
-    assert.ok(/^\s{2}note <action> \[content\.\.\.\]/m.test(result.stdout), result.stdout);
+    assert.ok(/^\s{2}note \[options\] <action> \[content\.\.\.\]/m.test(result.stdout), result.stdout);
   } finally {
     support.cleanup(dir);
   }

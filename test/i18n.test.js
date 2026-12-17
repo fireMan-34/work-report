@@ -125,6 +125,32 @@ test("复数按 Intl.PluralRules 选择中文与英文分支", () => {
   }
 });
 
+test("默认 help 与各子命令 help 均显示 --lang", () => {
+  const dir = support.createSandbox();
+  try {
+    for (const args of [["--help"], ["git", "--help"], ["note", "--help"], ["report", "--help"]]) {
+      const result = support.runCli(dir, args);
+      assert.strictEqual(result.status, 0, result.stderr);
+      assert.ok(result.stdout.includes("--lang <locale>"), `${args.join(" ")}\n${result.stdout}`);
+    }
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("--lang en 时 help 中的 --lang 说明为英文", () => {
+  const dir = support.createSandbox();
+  try {
+    const result = support.runCli(dir, ["--help", "--lang", "en"]);
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes("--lang <locale>"), result.stdout);
+    assert.ok(result.stdout.includes("Output language"), result.stdout);
+    assert.ok(!result.stdout.includes("输出语言"), result.stdout);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
 test("CLI 接受 --lang，非法语言以退出码 2 结束", () => {
   const dir = support.createSandbox();
   try {

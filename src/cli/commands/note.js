@@ -2,14 +2,16 @@ const chalk = require("chalk");
 
 const { formatCreatedAt, formatDate, readData, saveData } = require("../../infra/store");
 const { t } = require("../../i18n");
+const { withLangOption } = require("../lang");
 
 function registerNoteCommand(program) {
-  program
+  const command = program
     .command("note")
     .argument("<action>", t("note.argument.action"))
     .argument("[content...]", t("note.argument.content"))
-    .description(t("note.description"))
-    .action(async (action, contentParts) => {
+    .description(t("note.description"));
+
+  withLangOption(command).action(async (action, contentParts) => {
       const data = await readData();
       const now = new Date();
 
