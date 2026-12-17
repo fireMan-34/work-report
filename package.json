@@ -9,7 +9,7 @@
   "scripts": {
     "work-report": "node ./index.js",
     "postinstall": "node ./postinstall.js",
-    "test": "node ./test/run.js"
+    "test": "node --test"
   },
   "author": "fireMan-34",
   "repository": {
@@ -39,6 +39,6 @@
     "fs-extra": "^11.3.4"
   },
   "engines": {
-    "node": ">=16"
+    "node": ">=20"
   }
 }

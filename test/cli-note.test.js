@@ -1,4 +1,5 @@
-const assert = require("assert");
+const assert = require("node:assert");
+const { test } = require("node:test");
 
 const support = require("./support");
 
