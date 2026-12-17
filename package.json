@@ -9,7 +9,7 @@
   "scripts": {
     "work-report": "node ./index.js",
     "postinstall": "node ./postinstall.js",
-    "test": "node --test test/cli-git.test.js test/cli-note.test.js test/cli-report.test.js test/store.test.js test/util-git.test.js"
+    "test": "node --test test/cli-git.test.js test/cli-note.test.js test/cli-report.test.js test/period.test.js test/store.test.js test/util-git.test.js"
   },
   "author": "fireMan-34",
   "repository": {

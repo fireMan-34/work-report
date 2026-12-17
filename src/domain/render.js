@@ -8,4 +8,19 @@ function renderReport({ todayNotes, dayWorks }) {
   return report;
 }
 
+// 拼接区间报告：标题 + 按日期分组的笔记与提交，空日期不输出
+function renderRangeReport({ title, groups }) {
+  const lines = [title];
+  for (const group of groups) {
+    const items = [...group.notes.map((n) => n.content), ...group.works];
+    if (items.length === 0) continue;
+    lines.push(`【${group.date}】`);
+    items.forEach((item, i) => {
+      lines.push(`${i + 1}. ${item}`);
+    });
+  }
+  return `${lines.join(NEXT_LINE)}${NEXT_LINE}`;
+}
+
 exports.renderReport = renderReport;
+exports.renderRangeReport = renderRangeReport;

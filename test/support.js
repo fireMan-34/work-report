@@ -65,10 +65,14 @@ function initGitRepo(dir, { author = "tester", email = "tester@example.com", rem
   }
 }
 
-function commit(dir, filename, message) {
+// committerDate 用于构造跨日期区间用例，如 2026-12-15T12:00:00+08:00
+function commit(dir, filename, message, committerDate) {
   fs.writeFileSync(path.join(dir, filename), `${message}\n`);
   execFileSync("git", ["add", filename], { cwd: dir });
-  execFileSync("git", ["commit", "-q", "-m", message], { cwd: dir });
+  const env = committerDate
+    ? { ...process.env, GIT_AUTHOR_DATE: committerDate, GIT_COMMITTER_DATE: committerDate }
+    : process.env;
+  execFileSync("git", ["commit", "-q", "-m", message], { cwd: dir, env });
 }
 
 function runCli(dir, args, extraEnv = {}) {
