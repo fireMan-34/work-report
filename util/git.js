@@ -23,7 +23,7 @@ const getGitRepoName = (projectPath) => {
     // 匹配远程仓库地址
     // 匹配远程仓库URL
     const urlMatch = config.match(/url\s*=\s*(.+)/);
-    if (!urlMatch) return path.basename(gitPath);
+    if (!urlMatch) return basename(projectPath);
 
     const url = urlMatch[1];
     // 截取仓库名（兼容 HTTPS / SSH 两种格式）
@@ -32,7 +32,7 @@ const getGitRepoName = (projectPath) => {
       .split(/[\\/:]/)
       .pop();
 
-    return repoName || path.basename(gitPath);
+    return repoName || basename(projectPath);
   } catch (error) {
     return basename(projectPath);
   }
