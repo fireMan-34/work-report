@@ -1,0 +1,89 @@
+const assert = require("assert");
+const fs = require("fs");
+
+const support = require("./support");
+
+test("git 命令已注册到 CLI", () => {
+  const dir = support.createSandbox();
+  try {
+    const result = support.runCli(dir, ["--help"]);
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.ok(/^\s{2}git <action>/m.test(result.stdout), result.stdout);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("git add 在非 Git 目录拒绝追踪", () => {
+  const dir = support.createSandbox();
+  try {
+    const result = support.runCli(dir, ["git", "add"]);
+    assert.ok(result.stdout.includes("当前目录不是Git项目"), result.stdout);
+    assert.deepStrictEqual(support.readMeta(dir).gitProjects, []);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("git add 追踪当前 Git 项目且重复添加给出提示", () => {
+  const dir = support.createSandbox();
+  try {
+    support.initGitRepo(dir);
+    const first = support.runCli(dir, ["git", "add"]);
+    assert.ok(first.stdout.includes("成功追踪Git项目"), first.stdout);
+
+    const tracked = support.readMeta(dir).gitProjects;
+    assert.deepStrictEqual(tracked, [fs.realpathSync(dir)]);
+
+    const second = support.runCli(dir, ["git", "add"]);
+    assert.ok(second.stdout.includes("已在追踪列表中"), second.stdout);
+    assert.strictEqual(support.readMeta(dir).gitProjects.length, 1);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("git remove 移除当前项目，未追踪时给出提示", () => {
+  const dir = support.createSandbox();
+  try {
+    support.initGitRepo(dir);
+    support.runCli(dir, ["git", "add"]);
+
+    const removed = support.runCli(dir, ["git", "remove"]);
+    assert.ok(removed.stdout.includes("已移除Git项目追踪"), removed.stdout);
+    assert.deepStrictEqual(support.readMeta(dir).gitProjects, []);
+
+    const again = support.runCli(dir, ["git", "remove"]);
+    assert.ok(again.stdout.includes("当前项目未被追踪"), again.stdout);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("git list 输出已追踪项目，git clear 清空列表", () => {
+  const dir = support.createSandbox();
+  try {
+    support.initGitRepo(dir);
+    support.runCli(dir, ["git", "add"]);
+
+    const list = support.runCli(dir, ["git", "list"]);
+    assert.ok(list.stdout.includes("Git项目追踪列表"), list.stdout);
+    assert.ok(list.stdout.includes(fs.realpathSync(dir)), list.stdout);
+
+    const cleared = support.runCli(dir, ["git", "clear"]);
+    assert.ok(cleared.stdout.includes("已清空Git项目追踪列表"), cleared.stdout);
+    assert.deepStrictEqual(support.readMeta(dir).gitProjects, []);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("git 无效动作给出错误提示", () => {
+  const dir = support.createSandbox();
+  try {
+    const result = support.runCli(dir, ["git", "unknown"]);
+    assert.ok(result.stdout.includes("无效动作"), result.stdout);
+  } finally {
+    support.cleanup(dir);
+  }
+});

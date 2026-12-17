@@ -8,7 +8,8 @@
   },
   "scripts": {
     "work-report": "node ./index.js",
-    "postinstall": "node ./postinstall.js"
+    "postinstall": "node ./postinstall.js",
+    "test": "node ./test/run.js"
   },
   "author": "fireMan-34",
   "repository": {
