@@ -166,13 +166,37 @@ work-report report --help
 work-report --version
 ```
 
+## 语言 / Language
+
+2.x 只认命令行 `--lang` 与环境变量 `WORK_REPORT_LANG`，**不读取系统的 `LANG` / `LC_ALL`**，避免终端语言环境影响输出。
+
+优先级：`--lang` > `WORK_REPORT_LANG` > 默认 `zh-CN`。
+
+支持的语言（大小写不敏感，`zh*` 归一到 `zh-CN`，`en*` 归一到 `en`）：
+
+| 取值 | 结果 |
+| --- | --- |
+| `zh-CN` / `zh` / `zh-TW` / `zh_CN.UTF-8` | 中文（默认） |
+| `en` / `en-US` / `en_US.UTF-8` | English |
+| `C` / `POSIX` / 空值 | 中文 |
+| 其他 | 非法：`--lang` 在 stderr 报错并以退出码 2 结束；`WORK_REPORT_LANG` 被忽略 |
+
+```bash
+work-report report --lang en                 # 单次输出英文
+work-report --lang en report week            # 选项也可放在子命令之前
+WORK_REPORT_LANG=en work-report report       # 本次会话默认英文
+work-report report --lang zh-CN              # 覆盖环境变量
+```
+
+帮助文案、报告标题与日期分区、提示与错误信息都跟随所选语言；报告正文里的项目名、提交信息、笔记内容保持原样。
+
 ## 退出码
 
 | 退出码 | 含义 |
 | --- | --- |
 | 0 | 成功；`report` 无数据也属于成功 |
 | 1 | 未预期异常（入口统一打印 `❌`）；Commander 自身的未知命令、缺少必填参数、未知选项 |
-| 2 | 用法错误：非法或不存在的日期、结束早于起始、位置参数与 `--since/--until` 同用、无效动作、`note add` 缺内容、`note remove` 序号越界、`git add` 不在 Git 项目、非交互环境 `git clear` 未加 `--yes` |
+| 2 | 用法错误：非法或不存在的日期、结束早于起始、位置参数与 `--since/--until` 同用、无效动作、`note add` 缺内容、`note remove` 序号越界、`git add` 不在 Git 项目、非交互环境 `git clear` 未加 `--yes`、非法 `--lang` |
 | 3 | 数据文件损坏（备份成功或失败均返回 3） |
 | 4 | 降级：追踪项目路径不存在或不是 Git 仓库、无法解析项目 `user.name`、剪贴板写入失败；已生成的报告仍会输出 |
 
@@ -220,7 +244,7 @@ work-report --version
 git clone https://github.com/fireMan-34/work-report.git
 cd work-report
 npm ci
-npm test                 # node --test，当前 73 条
+npm test                 # node --test，当前 88 条
 npm run work-report -- --help
 ```
 
