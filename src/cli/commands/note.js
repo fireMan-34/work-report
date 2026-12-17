@@ -1,14 +1,17 @@
 const chalk = require("chalk");
 
 const { formatCreatedAt, formatDate, readData, saveData } = require("../../infra/store");
+const { t } = require("../../i18n");
+const { withLangOption } = require("../lang");
 
 function registerNoteCommand(program) {
-  program
+  const command = program
     .command("note")
-    .argument("<action>", "动作：add(添加) / remove(删除) / list(列出)")
-    .argument("[content...]", "工作内容（add 时必填，可多词）")
-    .description('记录工作笔记：add "内容" | remove 序号 | list')
-    .action(async (action, contentParts) => {
+    .argument("<action>", t("note.argument.action"))
+    .argument("[content...]", t("note.argument.content"))
+    .description(t("note.description"));
+
+  withLangOption(command).action(async (action, contentParts) => {
       const data = await readData();
       const now = new Date();
 
@@ -16,7 +19,7 @@ function registerNoteCommand(program) {
       if (action === "add") {
         const content = contentParts.join(" ").trim();
         if (!content) {
-          console.error(chalk.red('❌ 请输入工作内容：work-report note add "今日工作"'));
+          console.error(chalk.red(t("note.error.requireContent")));
           process.exitCode = 2;
           return;
         }
@@ -28,14 +31,14 @@ function registerNoteCommand(program) {
           content,
         });
         await saveData(data);
-        console.log(chalk.green("✅ 笔记添加成功！"));
+        console.log(chalk.green(t("note.added")));
       }
 
       // 删除笔记：序号与 list 展示顺序一致（最新在前）
       else if (action === "remove") {
         const index = Number(contentParts[0]) - 1;
         if (!Number.isInteger(index) || index < 0 || index >= data.notes.length) {
-          console.error(chalk.red("❌ 无效序号！先用 work-report note list 查看"));
+          console.error(chalk.red(t("note.error.invalidIndex")));
           process.exitCode = 2;
           return;
         }
@@ -43,17 +46,23 @@ function registerNoteCommand(program) {
         const [removed] = data.notes.splice(target, 1);
         await saveData(data);
         console.log(
-          chalk.green(`✅ 删除笔记：${removed.content}（${removed.date} ${removed.time}）`),
+          chalk.green(
+            t("note.removed", {
+              content: removed.content,
+              date: removed.date,
+              time: removed.time,
+            }),
+          ),
         );
       }
 
       // 列出所有笔记
       else if (action === "list") {
         if (data.notes.length === 0) {
-          console.log(chalk.yellow("📝 暂无工作笔记"));
+          console.log(chalk.yellow(t("note.empty")));
           return;
         }
-        console.log(chalk.blue("\n📝 所有工作笔记："));
+        console.log(chalk.blue(`\n${t("note.listTitle")}`));
         data.notes
           .map((item) => item)
           .reverse()
@@ -64,7 +73,7 @@ function registerNoteCommand(program) {
           });
         console.log("");
       } else {
-        console.error(chalk.red("❌ 无效动作！支持 add / remove / list"));
+        console.error(chalk.red(t("note.error.invalidAction")));
         process.exitCode = 2;
       }
     });

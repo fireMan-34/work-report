@@ -1,4 +1,6 @@
 // 日期区间归一化为本地时区半开区间 [start, endExclusive)，周边界固定为周一
+const { t } = require("../i18n");
+
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const RANGE_SEPARATOR = "..";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -55,7 +57,9 @@ function parseDate(text) {
   const raw = String(text == null ? "" : text).trim();
   const match = DATE_PATTERN.exec(raw);
   if (!match) {
-    throw new RangeError(`无效日期：${raw || "(空)"}（应为 YYYY-MM-DD）`);
+    throw new RangeError(
+      t("period.error.invalidDate", { value: raw || t("period.error.emptyDate") }),
+    );
   }
 
   const year = Number(match[1]);
@@ -66,7 +70,7 @@ function parseDate(text) {
   date.setHours(0, 0, 0, 0);
 
   if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
-    throw new RangeError(`无效日期：${raw}（该日期不存在）`);
+    throw new RangeError(t("period.error.dateNotExist", { value: raw }));
   }
 
   return date;
@@ -79,18 +83,20 @@ function isLastDayOfMonth(date) {
 function buildTitle(kind, start, endInclusive, days) {
   const startKey = formatDateKey(start);
   const endKey = formatDateKey(endInclusive);
-  if (startKey === endKey) return `${startKey} 工作日报`;
+  if (startKey === endKey) return t("period.title.day", { date: startKey });
 
   const range = `${startKey} ~ ${endKey}`;
-  if (kind === "week" || (days === 7 && start.getDay() === 1)) return `${range} 工作周报`;
+  if (kind === "week" || (days === 7 && start.getDay() === 1)) {
+    return t("period.title.week", { range });
+  }
 
   const fullMonth =
     start.getDate() === 1 &&
     start.getMonth() === endInclusive.getMonth() &&
     isLastDayOfMonth(endInclusive);
-  if (kind === "month" || fullMonth) return `${range} 工作月报`;
+  if (kind === "month" || fullMonth) return t("period.title.month", { range });
 
-  return `${range} 工作报告`;
+  return t("period.title.range", { range });
 }
 
 function buildPeriod(kind, start, endExclusive) {
@@ -111,7 +117,9 @@ function resolveRange(sinceText, untilText) {
   const start = parseDate(sinceText);
   const until = parseDate(untilText);
   if (dayNumber(until) < dayNumber(start)) {
-    throw new RangeError(`结束日期早于起始日期：${sinceText}${RANGE_SEPARATOR}${untilText}`);
+    throw new RangeError(
+      t("period.error.endBeforeStart", { range: `${sinceText}${RANGE_SEPARATOR}${untilText}` }),
+    );
   }
   return buildPeriod("range", start, addDays(until, 1));
 }
@@ -141,7 +149,9 @@ function resolvePeriod(input, { now = new Date() } = {}) {
   if (raw.includes(RANGE_SEPARATOR)) {
     const parts = raw.split(RANGE_SEPARATOR);
     if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
-      throw new RangeError(`无效日期区间：${raw}（示例：2026-12-01${RANGE_SEPARATOR}2026-12-07）`);
+      throw new RangeError(
+        t("period.error.invalidRange", { raw }),
+      );
     }
     return resolveRange(parts[0], parts[1]);
   }
@@ -153,7 +163,7 @@ function resolvePeriod(input, { now = new Date() } = {}) {
 function resolveRequestedPeriod(period, { since, until } = {}, { now = new Date() } = {}) {
   const hasPeriod = period != null && String(period).trim() !== "";
   if (hasPeriod && (since || until)) {
-    throw new RangeError("位置参数 period 与 --since/--until 不能同时使用");
+    throw new RangeError(t("period.error.mutuallyExclusive"));
   }
 
   if (since && until) return resolveRange(since, until);

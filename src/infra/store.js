@@ -2,6 +2,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+const { t } = require("../i18n");
+
 const SCHEMA_VERSION = 2;
 const LEGACY_FILE = path.join(__dirname, "..", "..", ".data", "meta.json");
 
@@ -96,7 +98,7 @@ function normalize(data) {
   }
 
   if (skipped > 0) {
-    console.error(`⚠️  已跳过 ${skipped} 条无法解析的数据`);
+    console.error(t("infra.store.skipped", { count: skipped }));
   }
 
   return { schemaVersion: SCHEMA_VERSION, gitProjects, notes };
@@ -127,10 +129,10 @@ function backupCorrupt(file) {
   try {
     fs.renameSync(file, backup);
   } catch (error) {
-    fs.writeSync(2, `⚠️  数据文件损坏且备份失败：${file}（${error.message}）\n`);
+    fs.writeSync(2, `${t("infra.store.error.backupFailed", { file, message: error.message })}\n`);
     process.exit(3);
   }
-  fs.writeSync(2, `⚠️  数据文件损坏，已备份为 ${backup}\n`);
+  fs.writeSync(2, `${t("infra.store.corruptBackedUp", { backup })}\n`);
   process.exit(3);
 }
 
@@ -175,7 +177,7 @@ function migrateLegacy(file) {
     return;
   }
   writeJson(file, normalize(legacy));
-  console.log(`已迁移旧数据到 ${file}（原文件保留：${LEGACY_FILE}）`);
+  console.log(t("infra.store.migrated", { file, legacy: LEGACY_FILE }));
 }
 
 async function readData() {

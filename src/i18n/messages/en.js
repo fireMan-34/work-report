@@ -1,0 +1,120 @@
+// English copy; keys must stay identical to zh-CN.js
+module.exports = {
+  "cli.description": "Global work log tool: Git tracking + work notes + daily reports",
+  "cli.option.lang": "Output language: zh-CN / en (default zh-CN, overrides WORK_REPORT_LANG)",
+
+  "common.errorPrefix": "❌ {message}",
+  "common.error.unsupportedLocale": "❌ Unsupported language: {value} (available: zh-CN / en)",
+
+  "git.argument.action": "Action: add / remove / list / clear",
+  "git.description": "Track the Git project in the current path | stop tracking it",
+  "git.option.yes": "Skip confirmation when clearing tracked projects",
+  "git.confirmClear": "Clear all tracked Git projects? (y/N) ",
+  "git.error.notRepo": "❌ The current directory is not a Git project!",
+  "git.alreadyTracked": "⚠️  This project is already tracked",
+  "git.added": "✅ Now tracking Git project: ",
+  "git.notTracked": "⚠️  This project is not tracked",
+  "git.removed": "✅ Stopped tracking Git project: ",
+  "git.listTitle": "Tracked Git projects:",
+  "git.error.needYes": "❌ Clearing tracked projects in a non-interactive shell requires --yes",
+  "git.clearCancelled": "⚠️  Cancelled clearing tracked projects",
+  "git.cleared": "✅ Cleared all tracked Git projects",
+  "git.error.invalidAction": "❌ Invalid action! Only add / remove / list are supported",
+
+  "note.argument.action": "Action: add / remove / list",
+  "note.argument.content": "Note content (required for add, multiple words allowed)",
+  "note.description": 'Work notes: add "content" | remove <index> | list',
+  "note.error.requireContent": '❌ Please provide note content: work-report note add "today\'s work"',
+  "note.added": "✅ Note added!",
+  "note.error.invalidIndex": "❌ Invalid index! Run work-report note list first",
+  "note.removed": "✅ Removed note: {content} ({date} {time})",
+  "note.empty": "📝 No work notes yet",
+  "note.listTitle": "📝 All work notes:",
+  "note.error.invalidAction": "❌ Invalid action! Only add / remove / list are supported",
+
+  "report.argument.period": "Report period: {usage} (defaults to today)",
+  "report.description": "Generate a daily, weekly or monthly report and copy it to the clipboard",
+  "report.option.since": "Start date (YYYY-MM-DD); cannot be combined with the period argument",
+  "report.option.until": "End date (YYYY-MM-DD); cannot be combined with the period argument",
+  "report.option.noClipboard": "Print the report without copying it to the clipboard",
+  "report.option.stdout": "Print plain report text only: no separators, no clipboard",
+  "report.option.showNoise": "Include folded noise (empty commits / redundant merges / duplicates / snapshots)",
+  "report.option.noClassify": "Disable noise detection and list raw commits",
+  "report.helpExamples":
+    "\nExamples:\n" +
+    "  $ work-report report                          Today's report (default)\n" +
+    "  $ work-report report yesterday                Yesterday's report\n" +
+    "  $ work-report report week                     This week's report\n" +
+    "  $ work-report report month                    This month's report\n" +
+    "  $ work-report report 2026-12-15               A specific day\n" +
+    "  $ work-report report 2026-12-01..2026-12-07   A date range\n" +
+    "  $ work-report report --since 2026-12-01 --until 2026-12-07\n" +
+    "  $ work-report report week --no-clipboard      Print only, skip the clipboard\n" +
+    "  $ work-report report week --show-noise        Include empty/redundant/duplicate/snapshot commits\n" +
+    "  $ work-report report week --no-classify       Disable noise detection, list raw commits\n" +
+    "\n" +
+    "Note: commits are filtered by committer date, so rebasing moves them to new dates.\n" +
+    "Noise detection is heuristic: a conflict resolved by taking one side cannot be told apart\n" +
+    "from a clean merge, and squash/rebase leaves no reliable signal, so both are kept by default.\n" +
+    "See DEFAULT_SNAPSHOT_RULES in src/domain/classify.js for the snapshot allowlist.\n",
+  "report.clipboardTimeout": "Clipboard write timed out",
+  "report.classifySkipped": "Noise detection skipped for this project, listing raw commits: {path} ({reason})",
+  "report.identityFailed": "Could not resolve project identity, counting all authors: {path} ({reason})",
+  "report.projectSkipped": "Skipped project: {path} ({reason})",
+  "report.foldedHint": {
+    one: "Folded {count} noise item: {summary} (use work-report report --show-noise to view)",
+    other: "Folded {count} noise items: {summary} (use work-report report --show-noise to view)",
+  },
+  "report.emptyToday": "No work records for today",
+  "report.emptyRange": "No work records for {range}",
+  "report.emptyNextStep":
+    'Next: work-report note add "today\'s work", or work-report git add to track a project',
+  "report.copied": "✅ Report copied to the clipboard! Paste it anywhere",
+  "report.error.copyFailed": "Failed to copy to the clipboard: {message}",
+  "report.error.copyFailedHint":
+    "Retry, or use work-report report --no-clipboard and copy the terminal output",
+  "report.error.unsupportedPeriod": "Supported periods: {usage}",
+
+  "period.error.invalidDate": "Invalid date: {value} (expected YYYY-MM-DD)",
+  "period.error.dateNotExist": "Invalid date: {value} (no such date)",
+  "period.error.emptyDate": "(empty)",
+  "period.error.endBeforeStart": "End date is earlier than start date: {range}",
+  "period.error.invalidRange": "Invalid date range: {raw} (example: 2026-12-01..2026-12-07)",
+  "period.error.mutuallyExclusive": "The period argument cannot be combined with --since/--until",
+  "period.title.day": "{date} Daily Report",
+  "period.title.week": "{range} Weekly Report",
+  "period.title.month": "{range} Monthly Report",
+  "period.title.range": "{range} Work Report",
+
+  "classify.noise.empty": "Empty commit",
+  "classify.noise.redundantMerge": "Redundant merge",
+  "classify.noise.duplicate": "Duplicate commit",
+  "classify.noise.snapshot": "Auto snapshot",
+  "classify.merge": "Merge",
+  "classify.mergeConflict": "Merge with possible conflict resolution",
+  "classify.foldedItem": "{label} {count}",
+  "classify.foldedSeparator": ", ",
+
+  "render.sectionDate": "[{date}]",
+
+  "infra.git.error.unknown": "Unknown error",
+  "infra.git.error.missing": "git executable not found",
+  "infra.git.error.timeout": "git command timed out",
+  "infra.git.error.failed": "git command failed",
+  "infra.git.error.pathMissing": "Path does not exist: {path}",
+  "infra.git.error.noUserName": "user.name is not configured",
+  "infra.git.error.bufferOverflow": "git output exceeded the buffer limit",
+  "infra.git.error.exitCode": "git {args} exited with code {code}",
+  "infra.git.skippedCandidates": {
+    one: "Candidate commit {count} exceeds the limit of {limit}",
+    other: "Candidate commits {count} exceed the limit of {limit}",
+  },
+
+  "infra.store.skipped": {
+    one: "⚠️  Skipped {count} unreadable record",
+    other: "⚠️  Skipped {count} unreadable records",
+  },
+  "infra.store.error.backupFailed": "⚠️  Data file is corrupted and backup failed: {file} ({message})",
+  "infra.store.corruptBackedUp": "⚠️  Data file is corrupted; backed up to {backup}",
+  "infra.store.migrated": "Migrated legacy data to {file} (original kept at {legacy})",
+};
