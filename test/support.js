@@ -87,6 +87,27 @@ function readMeta(dir) {
   return JSON.parse(fs.readFileSync(path.join(dataDir(dir), "meta.json"), "utf-8"));
 }
 
+function readBackup(dir) {
+  return JSON.parse(fs.readFileSync(path.join(dataDir(dir), "meta.bak.json"), "utf-8"));
+}
+
+// data 为字符串时按原样写入，便于构造损坏内容
+function writeMeta(dir, data) {
+  fs.mkdirSync(dataDir(dir), { recursive: true });
+  fs.writeFileSync(
+    path.join(dataDir(dir), "meta.json"),
+    typeof data === "string" ? data : JSON.stringify(data, null, 2),
+  );
+}
+
+// 写入 1.0 旧数据文件，返回路径用于只读校验
+function seedLegacy(dir, data) {
+  const file = path.join(dataDir(dir), "meta.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof data === "string" ? data : JSON.stringify(data, null, 2));
+  return file;
+}
+
 function cleanup(dir) {
   // 沙箱子进程可能刚退出，重试避免 rmdir 偶发 EAGAIN
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -99,5 +120,8 @@ module.exports = {
   commit,
   runCli,
   readMeta,
+  readBackup,
+  writeMeta,
+  seedLegacy,
   cleanup,
 };

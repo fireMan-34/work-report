@@ -115,6 +115,14 @@ module.exports = {
     other: "⚠️  Skipped {count} unreadable records",
   },
   "infra.store.error.backupFailed": "⚠️  Data file is corrupted and backup failed: {file} ({message})",
+  "infra.store.error.schemaTooNew":
+    "Data file version {version} is newer than supported {supported}; write refused (please upgrade work-report)",
   "infra.store.corruptBackedUp": "⚠️  Data file is corrupted; backed up to {backup}",
   "infra.store.migrated": "Migrated legacy data to {file} (original kept at {legacy})",
+  "infra.store.legacyUnreadable": "⚠️  Legacy data file is unreadable and was skipped: {legacy} ({message})",
+  "infra.store.legacyNotObject": "content is not a JSON object",
+  "infra.store.identityDefaultDropped": "⚠️  Default identity no longer exists; reset to null: {id}",
+  "infra.store.identityRestored":
+    "⚠️  IDENTITY_RESTORED_FROM_MIRROR: restored identity fields from meta.bak.json: {fields}",
+  "infra.store.backupIgnored": "meta.bak.json ignored: {file} ({message})",
 };

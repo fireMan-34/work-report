@@ -111,6 +111,14 @@ module.exports = {
     other: "⚠️  已跳过 {count} 条无法解析的数据",
   },
   "infra.store.error.backupFailed": "⚠️  数据文件损坏且备份失败：{file}（{message}）",
+  "infra.store.error.schemaTooNew":
+    "数据文件版本 {version} 高于当前支持的 {supported}，已拒绝写入（请升级 work-report）",
   "infra.store.corruptBackedUp": "⚠️  数据文件损坏，已备份为 {backup}",
   "infra.store.migrated": "已迁移旧数据到 {file}（原文件保留：{legacy}）",
+  "infra.store.legacyUnreadable": "⚠️  旧数据文件无法解析，已忽略并继续：{legacy}（{message}）",
+  "infra.store.legacyNotObject": "内容不是 JSON 对象",
+  "infra.store.identityDefaultDropped": "⚠️  默认身份不存在，已重置为 null：{id}",
+  "infra.store.identityRestored":
+    "⚠️  IDENTITY_RESTORED_FROM_MIRROR：已从 meta.bak.json 恢复身份字段 {fields}",
+  "infra.store.backupIgnored": "meta.bak.json 已忽略：{file}（{message}）",
 };
