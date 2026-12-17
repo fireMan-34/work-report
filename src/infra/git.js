@@ -3,6 +3,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { promisify } = require("node:util");
 
+const { t } = require("../i18n");
+
 const execFileAsync = promisify(execFile);
 
 const GIT_TIMEOUT = 15000;
@@ -43,14 +45,14 @@ function runGitWithInput(args, cwd, input) {
 
     const timer = setTimeout(() => {
       child.kill();
-      finish(reject, new Error("git 命令执行超时"));
+      finish(reject, new Error(t("infra.git.error.timeout")));
     }, GIT_TIMEOUT);
 
     child.stdout.on("data", (chunk) => {
       size += chunk.length;
       if (size > GIT_MAX_BUFFER) {
         child.kill();
-        finish(reject, new Error("git 输出超过缓冲上限"));
+        finish(reject, new Error(t("infra.git.error.bufferOverflow")));
         return;
       }
       stdout += chunk;
@@ -64,7 +66,7 @@ function runGitWithInput(args, cwd, input) {
         finish(resolve, { stdout, stderr });
         return;
       }
-      const error = new Error(`git ${args.join(" ")} 退出码 ${code}`);
+      const error = new Error(t("infra.git.error.exitCode", { args: args.join(" "), code }));
       error.code = code;
       error.stderr = stderr;
       finish(reject, error);
@@ -78,12 +80,12 @@ function runGitWithInput(args, cwd, input) {
 }
 
 function toReason(error) {
-  if (!error) return "未知错误";
-  if (error.code === "ENOENT") return "未找到 git 可执行文件";
-  if (error.killed || error.signal === "SIGTERM") return "git 命令执行超时";
+  if (!error) return t("infra.git.error.unknown");
+  if (error.code === "ENOENT") return t("infra.git.error.missing");
+  if (error.killed || error.signal === "SIGTERM") return t("infra.git.error.timeout");
   const stderr = String(error.stderr || "").trim();
   if (stderr) return stderr.split("\n")[0];
-  return error.message || "git 命令执行失败";
+  return error.message || t("infra.git.error.failed");
 }
 
 // 仓库名优先取远程地址，其次取仓库根目录名（worktree 也能正确退化）
@@ -107,7 +109,7 @@ async function getRepoName(projectPath) {
 
 async function loadIdentity(projectPath) {
   if (!fs.existsSync(projectPath)) {
-    return { ok: false, reason: `路径不存在：${projectPath}` };
+    return { ok: false, reason: t("infra.git.error.pathMissing", { path: projectPath }) };
   }
 
   let name;
@@ -117,7 +119,7 @@ async function loadIdentity(projectPath) {
   } catch (error) {
     return { ok: false, reason: toReason(error) };
   }
-  if (!name) return { ok: false, reason: "未配置 user.name" };
+  if (!name) return { ok: false, reason: t("infra.git.error.noUserName") };
 
   let email = "";
   try {
@@ -161,7 +163,7 @@ function parseCommits(stdout) {
 // 只取分支与远程引用，stash 不在范围内；since/until 由调用方显式传入
 async function listCommits({ projectPath, since, until, author } = {}) {
   if (!fs.existsSync(projectPath)) {
-    return { ok: false, reason: `路径不存在：${projectPath}` };
+    return { ok: false, reason: t("infra.git.error.pathMissing", { path: projectPath }) };
   }
 
   const format = `--format=%H${FIELD_SEPARATOR}%P${FIELD_SEPARATOR}%cI${FIELD_SEPARATOR}%s${FIELD_SEPARATOR}%an${FIELD_SEPARATOR}%cn${RECORD_SEPARATOR}`;
@@ -225,7 +227,11 @@ async function getPatchId(projectPath, hash) {
 async function inspectCandidates({ projectPath, commits, limit = CLASSIFY_CANDIDATE_LIMIT } = {}) {
   const list = Array.isArray(commits) ? commits : [];
   if (list.length > limit) {
-    return { ok: true, skipped: true, reason: `候选提交 ${list.length} 条超过 ${limit} 条上限` };
+    return {
+      ok: true,
+      skipped: true,
+      reason: t("infra.git.skippedCandidates", { count: list.length, limit }),
+    };
   }
 
   const details = new Map();

@@ -2,21 +2,24 @@
 // 已知限制：冲突整段取一边（结果树等于某个父）与干净合并在 git 层面无法区分，故不识别；
 // squash / rebase 后的提交没有可靠信号，默认全部保留。
 
+const { t } = require("../i18n");
+
 // 自动快照名单可按项目调整：作者或提交者命中 actors，且 subject 完全匹配
 const DEFAULT_SNAPSHOT_RULES = {
   actors: ["traeagent"],
   subjects: ["feat: update workspace"],
 };
 
-const NOISE_LABELS = {
-  empty: "空提交",
-  "redundant-merge": "冗余合并",
-  duplicate: "重复提交",
-  snapshot: "自动快照",
+const NOISE_KIND_KEYS = {
+  empty: "classify.noise.empty",
+  "redundant-merge": "classify.noise.redundantMerge",
+  duplicate: "classify.noise.duplicate",
+  snapshot: "classify.noise.snapshot",
 };
 
-const MERGE_LABEL = "合并";
-const MERGE_CONFLICT_LABEL = "可能含冲突解决的合并";
+function noiseLabel(kind) {
+  return t(NOISE_KIND_KEYS[kind]);
+}
 
 function matchesSnapshot(commit, rules) {
   if (!rules.subjects.includes(commit.subject)) return false;
@@ -53,19 +56,22 @@ function classifyCommits(commits, { details = new Map(), snapshotRules = DEFAULT
     const detail = details.get(commit.hash) || {};
 
     if (commit.parents.length === 1 && detail.empty) {
-      folded.set(commit.hash, { kind: "empty", label: NOISE_LABELS.empty });
+      folded.set(commit.hash, { kind: "empty", label: noiseLabel("empty") });
       continue;
     }
     if (matchesSnapshot(commit, snapshotRules)) {
-      folded.set(commit.hash, { kind: "snapshot", label: NOISE_LABELS.snapshot });
+      folded.set(commit.hash, { kind: "snapshot", label: noiseLabel("snapshot") });
       continue;
     }
     if (commit.parents.length > 1) {
       if (isRedundantMerge(detail, known)) {
-        folded.set(commit.hash, { kind: "redundant-merge", label: NOISE_LABELS["redundant-merge"] });
+        folded.set(commit.hash, {
+          kind: "redundant-merge",
+          label: noiseLabel("redundant-merge"),
+        });
       } else {
         const hasCombined = (detail.combinedFiles || []).length > 0;
-        labels.set(commit.hash, hasCombined ? MERGE_CONFLICT_LABEL : MERGE_LABEL);
+        labels.set(commit.hash, hasCombined ? t("classify.mergeConflict") : t("classify.merge"));
       }
     }
   }
@@ -83,7 +89,7 @@ function classifyCommits(commits, { details = new Map(), snapshotRules = DEFAULT
   for (const group of byPatch.values()) {
     if (group.length < 2) continue;
     for (const commit of group.slice().sort(compareByRecency).slice(1)) {
-      folded.set(commit.hash, { kind: "duplicate", label: NOISE_LABELS.duplicate });
+      folded.set(commit.hash, { kind: "duplicate", label: noiseLabel("duplicate") });
     }
   }
 
@@ -107,10 +113,11 @@ function summarizeFolded(folded) {
   for (const item of folded) {
     counts.set(item.label, (counts.get(item.label) || 0) + 1);
   }
-  return [...counts.entries()].map(([label, count]) => `${label} ${count}`).join("、");
+  return [...counts.entries()]
+    .map(([label, count]) => t("classify.foldedItem", { label, count }))
+    .join(t("classify.foldedSeparator"));
 }
 
 exports.DEFAULT_SNAPSHOT_RULES = DEFAULT_SNAPSHOT_RULES;
-exports.NOISE_LABELS = NOISE_LABELS;
 exports.classifyCommits = classifyCommits;
 exports.summarizeFolded = summarizeFolded;

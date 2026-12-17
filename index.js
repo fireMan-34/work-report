@@ -46,7 +46,7 @@ process.argv = [process.argv[0], process.argv[1], ...rest];
 const { program } = require("./src/cli/program");
 
 program.parseAsync().catch((error) => {
-  console.error(`❌ ${(error && error.message) || error}`);
+  console.error(t("common.errorPrefix", { message: (error && error.message) || error }));
   if (process.env.WORK_REPORT_DEBUG === "1" && error && error.stack) {
     console.error(error.stack);
   }

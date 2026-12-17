@@ -70,7 +70,7 @@ module.exports = {
   "report.emptyNextStep":
     'Next: work-report note add "today\'s work", or work-report git add to track a project',
   "report.copied": "✅ Report copied to the clipboard! Paste it anywhere",
-  "report.error.copyFailed": "⚠️  Failed to copy to the clipboard: {message}",
+  "report.error.copyFailed": "Failed to copy to the clipboard: {message}",
   "report.error.copyFailedHint":
     "Retry, or use work-report report --no-clipboard and copy the terminal output",
   "report.error.unsupportedPeriod": "Supported periods: {usage}",
@@ -103,6 +103,8 @@ module.exports = {
   "infra.git.error.failed": "git command failed",
   "infra.git.error.pathMissing": "Path does not exist: {path}",
   "infra.git.error.noUserName": "user.name is not configured",
+  "infra.git.error.bufferOverflow": "git output exceeded the buffer limit",
+  "infra.git.error.exitCode": "git {args} exited with code {code}",
   "infra.git.skippedCandidates": {
     one: "Candidate commit {count} exceeds the limit of {limit}",
     other: "Candidate commits {count} exceed the limit of {limit}",

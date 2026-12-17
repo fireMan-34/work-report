@@ -6,27 +6,10 @@ const { formatCreatedAt, readData } = require("../../infra/store");
 const { classifyCommits, summarizeFolded } = require("../../domain/classify");
 const { PERIOD_USAGE, formatDateKey, resolveRequestedPeriod } = require("../../domain/period");
 const { renderRangeReport, renderReport } = require("../../domain/render");
+const { t } = require("../../i18n");
 const { withLangOption } = require("../lang");
 
 const CLIPBOARD_TIMEOUT = 3000;
-
-const HELP_EXAMPLES = `
-示例：
-  $ work-report report                          今日日报（默认）
-  $ work-report report yesterday                昨日日报
-  $ work-report report week                     本周周报
-  $ work-report report month                    本月月报
-  $ work-report report 2026-12-15               指定日期
-  $ work-report report 2026-12-01..2026-12-07   指定区间
-  $ work-report report --since 2026-12-01 --until 2026-12-07
-  $ work-report report week --no-clipboard      只输出，不复制到剪贴板
-  $ work-report report week --show-noise        连同空提交/冗余合并/重复/自动快照一起看
-  $ work-report report week --no-classify       关闭噪音识别，回退原始提交列表
-
-注意：按提交者时间过滤，rebase 会把提交归到新日期。
-噪音识别为启发式推断：冲突整段取一边与干净合并无法区分，squash/rebase 无可靠信号，
-这两类默认保留；自动快照名单见 src/domain/classify.js 的 DEFAULT_SNAPSHOT_RULES。
-`;
 
 // clipboardy 为 ESM 包，CommonJS 中动态导入，并用真实超时兜底
 async function copyToClipboard(text) {
@@ -38,7 +21,7 @@ async function copyToClipboard(text) {
     await Promise.race([
       clipboard.write(text),
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("剪贴板写入超时")), CLIPBOARD_TIMEOUT);
+        timer = setTimeout(() => reject(new Error(t("report.clipboardTimeout"))), CLIPBOARD_TIMEOUT);
       }),
     ]);
   } finally {
@@ -75,7 +58,9 @@ async function shortlistCommits(projectPath, commits, options, folded) {
   const inspection = await inspectCandidates({ projectPath, commits });
   if (!inspection.ok || inspection.skipped) {
     const prefix = inspection.ok ? "ℹ️ " : "⚠️ ";
-    console.error(`${prefix} 本项目未做噪音识别，按原始提交输出：${projectPath}（${inspection.reason}）`);
+    console.error(
+      `${prefix} ${t("report.classifySkipped", { path: projectPath, reason: inspection.reason })}`,
+    );
     return commits.map((commit) => ({ commit, label: "" }));
   }
 
@@ -95,15 +80,15 @@ async function shortlistCommits(projectPath, commits, options, folded) {
 function registerReportCommand(program) {
   const command = program
     .command("report")
-    .argument("[period]", `日报/周报/月报区间：${PERIOD_USAGE}，缺省为今日`)
-    .description("生成工作日报/周报/月报，并复制到剪贴板")
-    .option("--since <date>", "区间起始日期（YYYY-MM-DD），与位置参数互斥")
-    .option("--until <date>", "区间结束日期（YYYY-MM-DD），与位置参数互斥")
-    .option("--no-clipboard", "只输出日报，不复制到剪贴板")
-    .option("--stdout", "只输出纯文本日报，不复制、不加分隔线")
-    .option("--show-noise", "展示被折叠的噪音项（空提交/冗余合并/重复/自动快照）")
-    .option("--no-classify", "关闭噪音识别，回退为原始提交列表")
-    .addHelpText("after", HELP_EXAMPLES);
+    .argument("[period]", t("report.argument.period", { usage: PERIOD_USAGE }))
+    .description(t("report.description"))
+    .option("--since <date>", t("report.option.since"))
+    .option("--until <date>", t("report.option.until"))
+    .option("--no-clipboard", t("report.option.noClipboard"))
+    .option("--stdout", t("report.option.stdout"))
+    .option("--show-noise", t("report.option.showNoise"))
+    .option("--no-classify", t("report.option.noClassify"))
+    .addHelpText("after", t("report.helpExamples"));
 
   withLangOption(command).action(async (period, options) => {
       let range;
@@ -113,8 +98,8 @@ function registerReportCommand(program) {
           until: options.until,
         });
       } catch (error) {
-        console.error(`❌ ${error.message}`);
-        console.error(`支持的区间：${PERIOD_USAGE}`);
+        console.error(t("common.errorPrefix", { message: error.message }));
+        console.error(t("report.error.unsupportedPeriod", { usage: PERIOD_USAGE }));
         process.exitCode = 2;
         return;
       }
@@ -145,7 +130,7 @@ function registerReportCommand(program) {
         if (!identity.ok) {
           degraded = true;
           console.error(
-            `⚠️  无法解析项目身份，已按全部作者统计：${projectPath}（${identity.reason}）`,
+            `⚠️  ${t("report.identityFailed", { path: projectPath, reason: identity.reason })}`,
           );
         }
 
@@ -157,7 +142,9 @@ function registerReportCommand(program) {
         });
         if (!result.ok) {
           degraded = true;
-          console.error(`⚠️  跳过项目：${projectPath}（${result.reason}）`);
+          console.error(
+            `⚠️  ${t("report.projectSkipped", { path: projectPath, reason: result.reason })}`,
+          );
           continue;
         }
 
@@ -184,7 +171,7 @@ function registerReportCommand(program) {
       // 折叠计数只在默认折叠时提示；--stdout 走 stderr，保持管道输出纯净
       const foldedHint =
         !options.showNoise && folded.length > 0
-          ? `已折叠 ${folded.length} 条噪音：${summarizeFolded(folded)}（用 work-report report --show-noise 查看）`
+          ? t("report.foldedHint", { count: folded.length, summary: summarizeFolded(folded) })
           : "";
       const printFoldedHint = () => {
         if (!foldedHint) return;
@@ -198,10 +185,15 @@ function registerReportCommand(program) {
       // 空数据不生成日报、不碰剪贴板，直接给出下一步
       if (!hasContent) {
         const label = isDefault
-          ? "今日暂无工作记录"
-          : `${range.startDate === range.endDate ? range.startDate : `${range.startDate} ~ ${range.endDate}`} 暂无工作记录`;
+          ? t("report.emptyToday")
+          : t("report.emptyRange", {
+              range:
+                range.startDate === range.endDate
+                  ? range.startDate
+                  : `${range.startDate} ~ ${range.endDate}`,
+            });
         console.log(chalk.yellow(`📝 ${label}`));
-        console.log('下一步：work-report note add "今日工作"，或用 work-report git add 追踪项目');
+        console.log(t("report.emptyNextStep"));
         printFoldedHint();
         if (degraded) {
           process.exitCode = 4;
@@ -226,11 +218,11 @@ function registerReportCommand(program) {
       if (options.clipboard && !options.stdout) {
         try {
           await copyToClipboard(report);
-          console.log(chalk.green("\n✅ 日报已复制到剪贴板！直接粘贴使用"));
+          console.log(chalk.green(`\n${t("report.copied")}`));
         } catch (error) {
           degraded = true;
-          console.error(`⚠️  复制到剪贴板失败：${(error && error.message) || error}`);
-          console.error("可重试，或用 work-report report --no-clipboard 直接复制终端输出");
+          console.error(`⚠️  ${t("report.error.copyFailed", { message: (error && error.message) || error })}`);
+          console.error(t("report.error.copyFailedHint"));
         }
       }
 

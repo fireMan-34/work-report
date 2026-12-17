@@ -68,7 +68,7 @@ module.exports = {
   "report.emptyNextStep":
     '下一步：work-report note add "今日工作"，或用 work-report git add 追踪项目',
   "report.copied": "✅ 日报已复制到剪贴板！直接粘贴使用",
-  "report.error.copyFailed": "⚠️  复制到剪贴板失败：{message}",
+  "report.error.copyFailed": "复制到剪贴板失败：{message}",
   "report.error.copyFailedHint":
     "可重试，或用 work-report report --no-clipboard 直接复制终端输出",
   "report.error.unsupportedPeriod": "支持的区间：{usage}",
@@ -101,6 +101,8 @@ module.exports = {
   "infra.git.error.failed": "git 命令执行失败",
   "infra.git.error.pathMissing": "路径不存在：{path}",
   "infra.git.error.noUserName": "未配置 user.name",
+  "infra.git.error.bufferOverflow": "git 输出超过缓冲上限",
+  "infra.git.error.exitCode": "git {args} 退出码 {code}",
   "infra.git.skippedCandidates": {
     other: "候选提交 {count} 条超过 {limit} 条上限",
   },

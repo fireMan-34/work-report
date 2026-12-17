@@ -1,4 +1,5 @@
 const { NEXT_LINE } = require("../../constants");
+const { t } = require("../i18n");
 
 // 拼接日报正文：先当日笔记，再当日 Git 提交
 function renderReport({ todayNotes, dayWorks }) {
@@ -14,7 +15,7 @@ function renderRangeReport({ title, groups }) {
   for (const group of groups) {
     const items = [...group.notes.map((n) => n.content), ...group.works];
     if (items.length === 0) continue;
-    lines.push(`【${group.date}】`);
+    lines.push(t("render.sectionDate", { date: group.date }));
     items.forEach((item, i) => {
       lines.push(`${i + 1}. ${item}`);
     });
