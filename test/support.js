@@ -9,18 +9,30 @@ const GIT_UTIL = path.join(ROOT, "util", "git.js");
 // 剪贴板在无图形环境不可用，用空实现替换 copy-paste，只验证报告文本
 const COPY_PASTE_STUB = "module.exports = { copy: async () => {} };\n";
 
+// 沙箱复刻整个仓库时跳过的运行时目录
+const EXCLUDED_ENTRIES = new Set([".git", "node_modules", ".data", "test"]);
+
 function createTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "work-report-test-"));
+}
+
+function dataDir(dir) {
+  return path.join(dir, ".data");
+}
+
+// 数据层改造前先注入约定路径，当前代码不读取，CLI 仍写入沙箱内的 .data
+function sandboxEnv(dir) {
+  return { ...process.env, WORK_REPORT_DATA_DIR: dataDir(dir) };
 }
 
 // 在临时目录复刻一份 CLI，避免测试写入仓库自身的 .data
 function createSandbox() {
   const dir = createTempDir();
 
-  fs.copyFileSync(path.join(ROOT, "index.js"), path.join(dir, "index.js"));
-  fs.copyFileSync(path.join(ROOT, "constants.js"), path.join(dir, "constants.js"));
-  fs.mkdirSync(path.join(dir, "util"));
-  fs.copyFileSync(GIT_UTIL, path.join(dir, "util", "git.js"));
+  for (const name of fs.readdirSync(ROOT)) {
+    if (EXCLUDED_ENTRIES.has(name)) continue;
+    fs.cpSync(path.join(ROOT, name), path.join(dir, name), { recursive: true });
+  }
 
   const sourceModules = path.join(ROOT, "node_modules");
   const targetModules = path.join(dir, "node_modules");
@@ -63,7 +75,11 @@ function commit(dir, filename, message) {
 // 让 util/git.js 在指定工作目录下执行，确保 git config 读到该仓库的本地配置
 function evalGitUtil(cwd, expression) {
   const script = `console.log(require(${JSON.stringify(GIT_UTIL)}).${expression})`;
-  const result = spawnSync(process.execPath, ["-e", script], { cwd, encoding: "utf-8" });
+  const result = spawnSync(process.execPath, ["-e", script], {
+    cwd,
+    encoding: "utf-8",
+    env: sandboxEnv(cwd),
+  });
   if (result.status !== 0) {
     throw new Error(`调用 util/git.js 失败: ${result.stderr || result.stdout}`);
   }
@@ -74,11 +90,12 @@ function runCli(dir, args) {
   return spawnSync(process.execPath, ["index.js", ...args], {
     cwd: dir,
     encoding: "utf-8",
+    env: sandboxEnv(dir),
   });
 }
 
 function readMeta(dir) {
-  return JSON.parse(fs.readFileSync(path.join(dir, ".data", "meta.json"), "utf-8"));
+  return JSON.parse(fs.readFileSync(path.join(dataDir(dir), "meta.json"), "utf-8"));
 }
 
 function writeGitConfig(dir, content) {

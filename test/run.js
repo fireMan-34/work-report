@@ -1,4 +1,9 @@
-// 零依赖测试运行器：兼容 package.json 声明的 Node >=16，不使用 Node 18 才稳定的 node:test
+// 旧版零依赖测试运行器
+// 迁移到 node:test 后本文件仅作过渡保留，被 node --test 发现时直接跳过，批次 2 删除
+if (process.env.NODE_TEST_CONTEXT) {
+  return;
+}
+
 const fs = require("fs");
 const path = require("path");
 
