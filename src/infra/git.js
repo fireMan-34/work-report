@@ -1,4 +1,4 @@
-const { execFile } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { promisify } = require("node:util");
@@ -9,6 +9,8 @@ const GIT_TIMEOUT = 15000;
 const GIT_MAX_BUFFER = 10 * 1024 * 1024;
 const RECORD_SEPARATOR = "\x1e";
 const FIELD_SEPARATOR = "\x1f";
+// 单项目候选超过该数量时放弃分类，避免逐条调用 git 拖垮日报
+const CLASSIFY_CANDIDATE_LIMIT = 200;
 
 // 身份按项目路径缓存，避免同一进程内重复调用 git config
 const identityCache = new Map();
@@ -19,6 +21,59 @@ function runGit(args, cwd) {
     timeout: GIT_TIMEOUT,
     maxBuffer: GIT_MAX_BUFFER,
     windowsHide: true,
+  });
+}
+
+// patch-id 需要把 diff 从 stdin 喂给 git，execFile 不支持，单独用 spawn
+function runGitWithInput(args, cwd, input) {
+  return new Promise((resolve, reject) => {
+    const child = spawn("git", args, { cwd, windowsHide: true });
+
+    let stdout = "";
+    let stderr = "";
+    let size = 0;
+    let settled = false;
+
+    const finish = (handler, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      handler(value);
+    };
+
+    const timer = setTimeout(() => {
+      child.kill();
+      finish(reject, new Error("git 命令执行超时"));
+    }, GIT_TIMEOUT);
+
+    child.stdout.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > GIT_MAX_BUFFER) {
+        child.kill();
+        finish(reject, new Error("git 输出超过缓冲上限"));
+        return;
+      }
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("error", (error) => finish(reject, error));
+    child.on("close", (code) => {
+      if (code === 0) {
+        finish(resolve, { stdout, stderr });
+        return;
+      }
+      const error = new Error(`git ${args.join(" ")} 退出码 ${code}`);
+      error.code = code;
+      error.stderr = stderr;
+      finish(reject, error);
+    });
+
+    child.stdin.on("error", () => {
+      // git 提前退出时忽略 EPIPE
+    });
+    child.stdin.end(input);
   });
 }
 
@@ -90,12 +145,15 @@ function parseCommits(stdout) {
     .map((chunk) => chunk.replace(/^\n/, ""))
     .filter((chunk) => chunk.length > 0)
     .map((chunk) => {
-      const [hash, parents, committerDate, subject] = chunk.split(FIELD_SEPARATOR);
+      const [hash, parents, committerDate, subject, authorName, committerName] =
+        chunk.split(FIELD_SEPARATOR);
       return {
         hash,
         parents: parents ? parents.split(" ").filter(Boolean) : [],
         subject: subject || "",
         committerDate,
+        authorName: authorName || "",
+        committerName: committerName || "",
       };
     });
 }
@@ -106,7 +164,7 @@ async function listCommits({ projectPath, since, until, author } = {}) {
     return { ok: false, reason: `路径不存在：${projectPath}` };
   }
 
-  const format = `--format=%H${FIELD_SEPARATOR}%P${FIELD_SEPARATOR}%cI${FIELD_SEPARATOR}%s${RECORD_SEPARATOR}`;
+  const format = `--format=%H${FIELD_SEPARATOR}%P${FIELD_SEPARATOR}%cI${FIELD_SEPARATOR}%s${FIELD_SEPARATOR}%an${FIELD_SEPARATOR}%cn${RECORD_SEPARATOR}`;
   const args = ["log", "--branches", "--remotes", format];
   if (since) args.push(`--since=${since}`);
   if (until) args.push(`--until=${until}`);
@@ -120,6 +178,91 @@ async function listCommits({ projectPath, since, until, author } = {}) {
   }
 }
 
+// 单父提交与父提交 tree 相同即为空提交
+async function isEmptyCommit(projectPath, commit) {
+  const { stdout } = await runGit(
+    ["diff-tree", "-r", "--name-only", "--no-commit-id", commit.parents[0], commit.hash],
+    projectPath,
+  );
+  return stdout.trim() === "";
+}
+
+// 合并侧的非 merge 提交：firstParent..otherParent 之间的新增提交
+async function listSideCommits(projectPath, commit) {
+  const side = new Set();
+  for (const parent of commit.parents.slice(1)) {
+    const { stdout } = await runGit(
+      ["rev-list", "--no-merges", `${commit.parents[0]}..${parent}`],
+      projectPath,
+    );
+    for (const line of stdout.split("\n")) {
+      if (line.trim()) side.add(line.trim());
+    }
+  }
+  return [...side];
+}
+
+// -c 组合差异只列出“与所有父都不同”的文件；干净合并为空，带回冲突解决则非空
+async function listCombinedFiles(projectPath, hash) {
+  const { stdout } = await runGit(
+    ["diff-tree", "-r", "-c", "--name-only", "--no-commit-id", hash],
+    projectPath,
+  );
+  return stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+}
+
+async function getPatchId(projectPath, hash) {
+  const { stdout: patch } = await runGit(
+    ["diff-tree", "-p", "--no-commit-id", "--root", hash],
+    projectPath,
+  );
+  if (!patch.trim()) return "";
+  const { stdout } = await runGitWithInput(["patch-id", "--stable"], projectPath, patch);
+  return stdout.trim().split(/\s+/)[0] || "";
+}
+
+// 为候选集补齐分类所需信息；超限或探测失败时由调用方回退为“不分类”，绝不丢数据
+async function inspectCandidates({ projectPath, commits, limit = CLASSIFY_CANDIDATE_LIMIT } = {}) {
+  const list = Array.isArray(commits) ? commits : [];
+  if (list.length > limit) {
+    return { ok: true, skipped: true, reason: `候选提交 ${list.length} 条超过 ${limit} 条上限` };
+  }
+
+  const details = new Map();
+  try {
+    for (const commit of list) {
+      const detail = { empty: false };
+      if (commit.parents.length === 1) {
+        detail.empty = await isEmptyCommit(projectPath, commit);
+      } else if (commit.parents.length > 1) {
+        detail.sideCommits = await listSideCommits(projectPath, commit);
+        detail.combinedFiles = await listCombinedFiles(projectPath, commit.hash);
+      }
+      details.set(commit.hash, detail);
+    }
+
+    // 只有同 subject 的候选才需要 patch-id，避免整批逐条计算
+    const bySubject = new Map();
+    for (const commit of list) {
+      if (commit.parents.length > 1) continue;
+      if (!bySubject.has(commit.subject)) bySubject.set(commit.subject, []);
+      bySubject.get(commit.subject).push(commit);
+    }
+    for (const group of bySubject.values()) {
+      if (group.length < 2) continue;
+      for (const commit of group) {
+        details.get(commit.hash).patchId = await getPatchId(projectPath, commit.hash);
+      }
+    }
+  } catch (error) {
+    return { ok: false, reason: toReason(error) };
+  }
+
+  return { ok: true, skipped: false, details };
+}
+
+exports.CLASSIFY_CANDIDATE_LIMIT = CLASSIFY_CANDIDATE_LIMIT;
 exports.getRepoName = getRepoName;
+exports.inspectCandidates = inspectCandidates;
 exports.listCommits = listCommits;
 exports.resolveIdentity = resolveIdentity;

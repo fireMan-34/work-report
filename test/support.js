@@ -88,7 +88,8 @@ function readMeta(dir) {
 }
 
 function cleanup(dir) {
-  fs.rmSync(dir, { recursive: true, force: true });
+  // 沙箱子进程可能刚退出，重试避免 rmdir 偶发 EAGAIN
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 }
 
 module.exports = {

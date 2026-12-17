@@ -1,8 +1,9 @@
 const chalk = require("chalk");
 const path = require("node:path");
 
-const { getRepoName, listCommits, resolveIdentity } = require("../../infra/git");
+const { getRepoName, inspectCandidates, listCommits, resolveIdentity } = require("../../infra/git");
 const { formatCreatedAt, readData } = require("../../infra/store");
+const { classifyCommits, summarizeFolded } = require("../../domain/classify");
 const { PERIOD_USAGE, formatDateKey, resolveRequestedPeriod } = require("../../domain/period");
 const { renderRangeReport, renderReport } = require("../../domain/render");
 
@@ -18,8 +19,12 @@ const HELP_EXAMPLES = `
   $ work-report report 2026-12-01..2026-12-07   指定区间
   $ work-report report --since 2026-12-01 --until 2026-12-07
   $ work-report report week --no-clipboard      只输出，不复制到剪贴板
+  $ work-report report week --show-noise        连同空提交/冗余合并/重复/自动快照一起看
+  $ work-report report week --no-classify       关闭噪音识别，回退原始提交列表
 
 注意：按提交者时间过滤，rebase 会把提交归到新日期。
+噪音识别为启发式推断：冲突整段取一边与干净合并无法区分，squash/rebase 无可靠信号，
+这两类默认保留；自动快照名单见 src/domain/classify.js 的 DEFAULT_SNAPSHOT_RULES。
 `;
 
 // clipboardy 为 ESM 包，CommonJS 中动态导入，并用真实超时兜底
@@ -60,6 +65,32 @@ function buildGroups(range, notesByDate, worksByDate) {
     }));
 }
 
+// 分类失败或候选超限时一律退回原始列表，保证不因识别问题丢数据
+async function shortlistCommits(projectPath, commits, options, folded) {
+  if (options.classify === false) {
+    return commits.map((commit) => ({ commit, label: "" }));
+  }
+
+  const inspection = await inspectCandidates({ projectPath, commits });
+  if (!inspection.ok || inspection.skipped) {
+    const prefix = inspection.ok ? "ℹ️ " : "⚠️ ";
+    console.error(`${prefix} 本项目未做噪音识别，按原始提交输出：${projectPath}（${inspection.reason}）`);
+    return commits.map((commit) => ({ commit, label: "" }));
+  }
+
+  const classified = classifyCommits(commits, { details: inspection.details });
+  folded.push(...classified.folded);
+
+  const labelByHash = new Map(
+    [...classified.kept, ...classified.folded].map((item) => [item.commit.hash, item.label]),
+  );
+  const keptHashes = new Set(classified.kept.map((item) => item.commit.hash));
+
+  return commits
+    .filter((commit) => options.showNoise || keptHashes.has(commit.hash))
+    .map((commit) => ({ commit, label: labelByHash.get(commit.hash) || "" }));
+}
+
 function registerReportCommand(program) {
   program
     .command("report")
@@ -69,6 +100,8 @@ function registerReportCommand(program) {
     .option("--until <date>", "区间结束日期（YYYY-MM-DD），与位置参数互斥")
     .option("--no-clipboard", "只输出日报，不复制到剪贴板")
     .option("--stdout", "只输出纯文本日报，不复制、不加分隔线")
+    .option("--show-noise", "展示被折叠的噪音项（空提交/冗余合并/重复/自动快照）")
+    .option("--no-classify", "关闭噪音识别，回退为原始提交列表")
     .addHelpText("after", HELP_EXAMPLES)
     .action(async (period, options) => {
       let range;
@@ -100,6 +133,7 @@ function registerReportCommand(program) {
 
       const worksByDate = new Map();
       const works = [];
+      const folded = [];
       let degraded = false;
 
       for (const project of data.gitProjects) {
@@ -126,11 +160,13 @@ function registerReportCommand(program) {
         }
 
         // git log 默认新提交在前，日报按时间正序输出
-        for (const commit of result.commits.slice().reverse()) {
-          const committedAt = new Date(commit.committerDate);
+        const commits = result.commits.slice().reverse();
+        for (const item of await shortlistCommits(projectPath, commits, options, folded)) {
+          const committedAt = new Date(item.commit.committerDate);
           if (Number.isNaN(committedAt.getTime())) continue;
           const date = formatDateKey(committedAt);
-          const text = `${projectName}：${commit.subject}`;
+          const suffix = item.label ? `（${item.label}）` : "";
+          const text = `${projectName}：${item.commit.subject}${suffix}`;
           works.push({ date, text });
           pushTo(worksByDate, date, text);
         }
@@ -143,6 +179,20 @@ function registerReportCommand(program) {
         ? (notesByDate.get(range.startDate) || []).length > 0 || dayWorks.length > 0
         : groups.some((group) => group.notes.length > 0 || group.works.length > 0);
 
+      // 折叠计数只在默认折叠时提示；--stdout 走 stderr，保持管道输出纯净
+      const foldedHint =
+        !options.showNoise && folded.length > 0
+          ? `已折叠 ${folded.length} 条噪音：${summarizeFolded(folded)}（用 work-report report --show-noise 查看）`
+          : "";
+      const printFoldedHint = () => {
+        if (!foldedHint) return;
+        if (options.stdout) {
+          console.error(foldedHint);
+        } else {
+          console.log(chalk.gray(foldedHint));
+        }
+      };
+
       // 空数据不生成日报、不碰剪贴板，直接给出下一步
       if (!hasContent) {
         const label = isDefault
@@ -150,6 +200,7 @@ function registerReportCommand(program) {
           : `${range.startDate === range.endDate ? range.startDate : `${range.startDate} ~ ${range.endDate}`} 暂无工作记录`;
         console.log(chalk.yellow(`📝 ${label}`));
         console.log('下一步：work-report note add "今日工作"，或用 work-report git add 追踪项目');
+        printFoldedHint();
         if (degraded) {
           process.exitCode = 4;
         }
@@ -167,6 +218,7 @@ function registerReportCommand(program) {
         console.log(report);
         console.log(chalk.blue("=".repeat(40)));
       }
+      printFoldedHint();
 
       // 复制到剪贴板：只有真实写入成功才提示
       if (options.clipboard && !options.stdout) {
