@@ -22,7 +22,6 @@
     "postinstall.js",
     "constants.js",
     "src",
-    "util",
     "README.md"
   ],
   "keywords": [

@@ -4,7 +4,6 @@ const path = require("path");
 const { execFileSync, spawnSync } = require("child_process");
 
 const ROOT = path.join(__dirname, "..");
-const GIT_UTIL = path.join(ROOT, "util", "git.js");
 
 // 剪贴板在无图形环境不可用，用空实现替换 copy-paste，只验证报告文本
 const COPY_PASTE_STUB = "module.exports = { copy: async () => {} };\n";
@@ -72,20 +71,6 @@ function commit(dir, filename, message) {
   execFileSync("git", ["commit", "-q", "-m", message], { cwd: dir });
 }
 
-// 让 util/git.js 在指定工作目录下执行，确保 git config 读到该仓库的本地配置
-function evalGitUtil(cwd, expression) {
-  const script = `console.log(require(${JSON.stringify(GIT_UTIL)}).${expression})`;
-  const result = spawnSync(process.execPath, ["-e", script], {
-    cwd,
-    encoding: "utf-8",
-    env: sandboxEnv(cwd),
-  });
-  if (result.status !== 0) {
-    throw new Error(`调用 util/git.js 失败: ${result.stderr || result.stdout}`);
-  }
-  return result.stdout.trim();
-}
-
 function runCli(dir, args, extraEnv = {}) {
   return spawnSync(process.execPath, ["index.js", ...args], {
     cwd: dir,
@@ -98,11 +83,6 @@ function readMeta(dir) {
   return JSON.parse(fs.readFileSync(path.join(dataDir(dir), "meta.json"), "utf-8"));
 }
 
-function writeGitConfig(dir, content) {
-  fs.mkdirSync(path.join(dir, ".git"), { recursive: true });
-  fs.writeFileSync(path.join(dir, ".git", "config"), content);
-}
-
 function cleanup(dir) {
   fs.rmSync(dir, { recursive: true, force: true });
 }
@@ -112,9 +92,7 @@ module.exports = {
   createSandbox,
   initGitRepo,
   commit,
-  evalGitUtil,
   runCli,
   readMeta,
-  writeGitConfig,
   cleanup,
 };
