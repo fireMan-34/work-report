@@ -1,5 +1,7 @@
 const assert = require("node:assert");
 const fs = require("node:fs");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
 const { test } = require("node:test");
 
 const support = require("./support");
@@ -75,6 +77,80 @@ test("git list 输出已追踪项目，git clear 清空列表", () => {
     const cleared = support.runCli(dir, ["git", "clear", "--yes"]);
     assert.ok(cleared.stdout.includes("已清空Git项目追踪列表"), cleared.stdout);
     assert.deepStrictEqual(support.readMeta(dir).gitProjects, []);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("git add 在子目录记录仓库根并识别重复添加", () => {
+  const dir = support.createSandbox();
+  try {
+    support.initGitRepo(dir);
+    const sub = path.join(dir, "packages", "app");
+    fs.mkdirSync(sub, { recursive: true });
+
+    const first = support.runCli(dir, ["git", "add"], {}, sub);
+    assert.strictEqual(first.status, 0, first.stderr);
+    assert.ok(first.stdout.includes("成功追踪Git项目"), first.stdout);
+    assert.deepStrictEqual(support.readMeta(dir).gitProjects, [fs.realpathSync(dir)]);
+
+    const second = support.runCli(dir, ["git", "add"], {}, sub);
+    assert.ok(second.stdout.includes("已在追踪列表中"), second.stdout);
+    assert.strictEqual(support.readMeta(dir).gitProjects.length, 1);
+
+    const removed = support.runCli(dir, ["git", "remove"], {}, sub);
+    assert.strictEqual(removed.status, 0, removed.stderr);
+    assert.ok(removed.stdout.includes("已移除Git项目追踪"), removed.stdout);
+    assert.ok(removed.stdout.includes(fs.realpathSync(dir)), removed.stdout);
+    assert.deepStrictEqual(support.readMeta(dir).gitProjects, []);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("git list 以路径｜身份｜来源三列展示，来源随配置变化", () => {
+  const dir = support.createSandbox();
+  try {
+    support.initGitRepo(dir);
+    support.runCli(dir, ["git", "add"]);
+
+    let list = support.runCli(dir, ["git", "list"]);
+    assert.ok(list.stdout.includes("路径 | 身份 | 来源"), list.stdout);
+    assert.ok(list.stdout.includes("tester <tester@example.com>"), list.stdout);
+    assert.ok(list.stdout.includes("项目配置"), list.stdout);
+
+    const identity = {
+      id: "id_abcd1234",
+      name: "Alice",
+      email: "alice@example.com",
+      label: "",
+      createdAt: "",
+    };
+    const meta = support.readMeta(dir);
+    meta.identities = [identity];
+    meta.defaultIdentityId = identity.id;
+    meta.repoBindings = { [fs.realpathSync(dir)]: [identity.id] };
+    support.writeMeta(dir, meta);
+
+    list = support.runCli(dir, ["git", "list"]);
+    assert.ok(list.stdout.includes("Alice <alice@example.com>"), list.stdout);
+    assert.ok(list.stdout.includes("仓库绑定"), list.stdout);
+
+    support.writeMeta(dir, { ...meta, repoBindings: {} });
+    list = support.runCli(dir, ["git", "list"]);
+    assert.ok(list.stdout.includes("默认身份"), list.stdout);
+
+    support.writeMeta(dir, { ...meta, identities: [], defaultIdentityId: null, repoBindings: {} });
+    execFileSync("git", ["config", "--unset", "user.name"], { cwd: dir });
+    execFileSync("git", ["config", "--unset", "user.email"], { cwd: dir });
+    list = support.runCli(dir, ["git", "list"]);
+    assert.ok(list.stdout.includes("全部作者"), list.stdout);
+
+    const withMissing = support.readMeta(dir);
+    withMissing.gitProjects.push(path.join(dir, "missing-project"));
+    support.writeMeta(dir, withMissing);
+    list = support.runCli(dir, ["git", "list"]);
+    assert.ok(list.stdout.includes("未配置"), list.stdout);
   } finally {
     support.cleanup(dir);
   }

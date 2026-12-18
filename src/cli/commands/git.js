@@ -1,16 +1,11 @@
 const chalk = require("chalk");
-const fs = require("node:fs");
 const path = require("node:path");
 const readline = require("node:readline");
 
+const { getRepoRoot, resolveProjectIdentity } = require("../../infra/git");
 const { readData, saveData } = require("../../infra/store");
 const { t } = require("../../i18n");
 const { withLangOption } = require("../lang");
-
-// 校验当前目录是否为Git项目
-function isGitRepo() {
-  return fs.existsSync(path.join(process.cwd(), ".git"));
-}
 
 function confirmClear() {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -20,6 +15,16 @@ function confirmClear() {
       resolve(/^y(es)?$/i.test(answer.trim()));
     });
   });
+}
+
+function formatIdentity(authors) {
+  if (authors.length === 0) return t("git.list.identityNone");
+  return authors
+    .map((author) => {
+      if (!author.email) return author.name;
+      return author.name ? `${author.name} <${author.email}>` : author.email;
+    })
+    .join(", ");
 }
 
 function registerGitCommand(program) {
@@ -32,23 +37,25 @@ function registerGitCommand(program) {
   withLangOption(command).action(async (action, options) => {
       const data = await readData();
       const currentPath = process.cwd();
+      const repoRoot = await getRepoRoot(currentPath);
+      const targetPath = repoRoot || path.resolve(currentPath);
 
       if (action === "add") {
-        if (!isGitRepo()) {
+        if (!repoRoot) {
           console.error(chalk.red(t("git.error.notRepo")));
           process.exitCode = 2;
           return;
         }
-        if (data.gitProjects.includes(currentPath)) {
+        if (data.gitProjects.includes(repoRoot)) {
           console.log(chalk.yellow(t("git.alreadyTracked")));
           return;
         }
-        data.gitProjects.push(currentPath);
+        data.gitProjects.push(repoRoot);
         await saveData(data);
         console.log(chalk.green(t("git.added")));
-        console.log(chalk.green(currentPath));
+        console.log(chalk.green(repoRoot));
       } else if (action === "remove") {
-        const index = data.gitProjects.indexOf(currentPath);
+        const index = data.gitProjects.indexOf(targetPath);
         if (index === -1) {
           console.log(chalk.yellow(t("git.notTracked")));
           return;
@@ -56,13 +63,20 @@ function registerGitCommand(program) {
         data.gitProjects.splice(index, 1);
         await saveData(data);
         console.log(chalk.green(t("git.removed")));
-        console.log(chalk.green(currentPath));
+        console.log(chalk.green(targetPath));
       } else if (action === "list") {
         console.log(chalk.blue("\n" + "=".repeat(40)));
         console.log(chalk.blue(t("git.listTitle")));
-        data.gitProjects.forEach((p, i) => {
-          console.log(`${i + 1}. ${p}`);
-        });
+        if (data.gitProjects.length > 0) {
+          console.log(t("git.list.columns"));
+        }
+        for (const [index, project] of data.gitProjects.entries()) {
+          const identity = await resolveProjectIdentity(project);
+          const source = t(`git.list.source.${identity.source}`);
+          console.log(
+            `${index + 1}. ${project} | ${formatIdentity(identity.authors)} | ${source}`,
+          );
+        }
       } else if (action === "clear") {
         if (!options.yes) {
           if (!process.stdin.isTTY) {

@@ -2,6 +2,15 @@
 module.exports = {
   "cli.description": "Global work log tool: Git tracking + work notes + daily reports",
   "cli.option.lang": "Output language: zh-CN / en (default zh-CN, overrides WORK_REPORT_LANG)",
+  "cli.helpDaily":
+    "\nDaily paths:\n" +
+    '  1. Record a note: work-report note add "today\'s work"\n' +
+    "  2. Track a project: work-report git add\n" +
+    "  3. Generate a report: work-report report\n" +
+    "\nExamples:\n" +
+    "  $ work-report identity add Alice alice@example.com\n" +
+    "  $ work-report identity bind 1\n" +
+    "  $ work-report whoami\n",
 
   "common.errorPrefix": "❌ {message}",
   "common.error.unsupportedLocale": "❌ Unsupported language: {value} (available: zh-CN / en)",
@@ -16,6 +25,13 @@ module.exports = {
   "git.notTracked": "⚠️  This project is not tracked",
   "git.removed": "✅ Stopped tracking Git project: ",
   "git.listTitle": "Tracked Git projects:",
+  "git.list.columns": "Path | Identity | Source",
+  "git.list.identityNone": "Not configured",
+  "git.list.source.binding": "Repo binding",
+  "git.list.source.default": "Default identity",
+  "git.list.source.config": "Project config",
+  "git.list.source.all": "All authors",
+  "git.list.source.none": "Not configured",
   "git.error.needYes": "❌ Clearing tracked projects in a non-interactive shell requires --yes",
   "git.clearCancelled": "⚠️  Cancelled clearing tracked projects",
   "git.cleared": "✅ Cleared all tracked Git projects",
@@ -31,6 +47,51 @@ module.exports = {
   "note.empty": "📝 No work notes yet",
   "note.listTitle": "📝 All work notes:",
   "note.error.invalidAction": "❌ Invalid action! Only add / remove / list are supported",
+
+  "identity.description":
+    "Manage identities: list / add / use / bind / whoami (no arguments starts interactive binding)",
+  "identity.list.description": "List all identities",
+  "identity.list.empty": "📝 No identities yet",
+  "identity.listTitle": "Identities:",
+  "identity.list.item": "{index}. {identity} ({id}){marker}",
+  "identity.list.defaultMark": " (default)",
+  "identity.add.description": "Add an identity; the first identity is never made default automatically",
+  "identity.add.argument.name": "Identity name",
+  "identity.add.argument.email": "Email (optional, used for exact matching)",
+  "identity.add.added": "✅ Identity added: {identity} ({id})",
+  "identity.add.error.nameRequired": "❌ Please provide an identity name",
+  "identity.add.error.emailInvalid": "❌ Invalid email: {email}",
+  "identity.add.error.duplicate": "❌ Identity already exists: {identity}",
+  "identity.use.description": "Set the default identity",
+  "identity.use.argument.target": "Identity id or index from list",
+  "identity.use.used": "✅ Default identity set to {identity}",
+  "identity.use.error.notFound": "❌ Identity not found: {target}",
+  "identity.bind.description":
+    "Bind the current repository to identities; no arguments starts interactive selection",
+  "identity.bind.argument.targets": "Identity id or index; multiple allowed",
+  "identity.bind.option.remove": "Remove bindings from the current repository",
+  "identity.bind.bound": "✅ Current repository bound to: {identities}",
+  "identity.bind.removed": "✅ Removed binding from the current repository: {identities}",
+  "identity.bind.removedAll": "✅ Removed all bindings from the current repository",
+  "identity.bind.error.notFound": "❌ Identity not found: {target}",
+  "identity.whoami.description": "Show the identity source for the current repository",
+  "identity.whoami.source": "Identity source: {source}",
+  "identity.whoami.authors": "Authors: {authors}",
+  "identity.whoami.ids": "Identity IDs: {ids}",
+  "identity.whoami.none": "Authors: not configured",
+  "identity.whoami.all": "Authors: all authors",
+  "identity.flow.nonTTY":
+    "❌ Non-interactive environment; use work-report identity bind <id|index>",
+  "identity.flow.noIdentities":
+    "⚠️  No identities yet; run work-report identity add <name> [email] first",
+  "identity.flow.currentBinding": "Current repository is bound to: {identity}",
+  "identity.flow.confirmSingle": "Bind {identity} to the current repository? (y/N) ",
+  "identity.flow.choose": "Select the identity index to bind (q to cancel): ",
+  "identity.flow.bound": "✅ Bound {identity} to the current repository",
+  "identity.flow.cancelled": "⚠️  Cancelled",
+  "identity.flow.invalid": "❌ Invalid input, please retry ({remaining} attempts left)",
+  "identity.flow.tooManyAttempts": "❌ Too many invalid attempts; cancelled",
+  "identity.flow.interrupted": "⚠️  Interrupted",
 
   "report.argument.period": "Report period: {usage} (defaults to today)",
   "report.description": "Generate a daily, weekly or monthly report and copy it to the clipboard",
@@ -115,6 +176,26 @@ module.exports = {
     other: "⚠️  Skipped {count} unreadable records",
   },
   "infra.store.error.backupFailed": "⚠️  Data file is corrupted and backup failed: {file} ({message})",
+  "infra.store.error.schemaTooNew":
+    "Data file version {version} is newer than supported {supported}; write refused (please upgrade work-report)",
   "infra.store.corruptBackedUp": "⚠️  Data file is corrupted; backed up to {backup}",
   "infra.store.migrated": "Migrated legacy data to {file} (original kept at {legacy})",
+  "infra.store.legacyUnreadable": "⚠️  Legacy data file is unreadable and was skipped: {legacy} ({message})",
+  "infra.store.legacyNotObject": "content is not a JSON object",
+  "infra.store.identityDefaultDropped": "⚠️  Default identity no longer exists; reset to null: {id}",
+  "infra.store.identityRestored":
+    "⚠️  IDENTITY_RESTORED_FROM_MIRROR: restored identity fields from meta.bak.json: {fields}",
+  "infra.store.backupIgnored": "meta.bak.json ignored: {file} ({message})",
+
+  "diagnostics.IDENTITY_ALL_AUTHORS":
+    "IDENTITY_ALL_AUTHORS: no identity configured, counting all authors: {path}",
+  "diagnostics.IDENTITY_NAME_ONLY_MATCH":
+    "IDENTITY_NAME_ONLY_MATCH: identity {name} has no email, matching by exact name only",
+  "diagnostics.IDENTITY_REGEX_FALLBACK":
+    "IDENTITY_REGEX_FALLBACK: author identifier cannot be escaped safely, --author prefilter skipped: {value}",
+  "diagnostics.IDENTITY_RESTORED_FROM_MIRROR":
+    "IDENTITY_RESTORED_FROM_MIRROR: restored identity fields from meta.bak.json: {fields}",
+  "diagnostics.PROJECT_PATH_MISSING": "PROJECT_PATH_MISSING: path does not exist: {path}",
+  "diagnostics.PROJECT_NOT_REPO": "PROJECT_NOT_REPO: not a Git repository: {path}",
+  "diagnostics.PROJECT_SKIPPED": "PROJECT_SKIPPED: project unavailable: {path}",
 };

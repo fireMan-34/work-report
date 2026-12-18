@@ -50,5 +50,5 @@ program.parseAsync().catch((error) => {
   if (process.env.WORK_REPORT_DEBUG === "1" && error && error.stack) {
     console.error(error.stack);
   }
-  process.exitCode = 1;
+  process.exitCode = Number.isInteger(error && error.exitCode) ? error.exitCode : 1;
 });

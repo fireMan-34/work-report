@@ -2,14 +2,14 @@
 
 > 全局工作记录工具：Git 追踪 + 工作笔记 + 日报生成
 
-[![Version](https://img.shields.io/badge/version-2.1.0-blue.svg)](https://www.npmjs.com/package/@fireman34/work-report)
+[![Version](https://img.shields.io/badge/version-2.2.0-blue.svg)](https://www.npmjs.com/package/@fireman34/work-report)
 [![CI](https://github.com/fireMan-34/work-report/actions/workflows/ci.yml/badge.svg)](https://github.com/fireMan-34/work-report/actions/workflows/ci.yml)
 
 ## 简介
 
 `work-report` 是一个命令行工作记录工具：追踪多个 Git 项目的提交，记录工作笔记，按日期区间聚合后生成日报、周报、月报，并把结果复制到剪贴板。
 
-- 运行环境：Node.js ≥ 20、系统 Git（需为被追踪项目配置 `user.name`）
+- 运行环境：Node.js ≥ 20、系统 Git（`user.name` 可作为无身份配置时的回退）
 - 数据：本地单个 JSON 文件，不含服务端、Web 界面或云端同步
 - 安装：`npm install -g @fireman34/work-report`
 
@@ -23,13 +23,15 @@ work-report/
 ├── src/
 │   ├── cli/
 │   │   ├── program.js    # 命令注册、版本号
-│   │   └── commands/     # git.js / note.js / report.js：参数、输出、退出码
+│   │   └── commands/     # git.js / note.js / report.js / identity.js / identity-flow.js
 │   ├── domain/
 │   │   ├── period.js     # 区间解析与报告标题
 │   │   ├── classify.js   # 噪音识别
+│   │   ├── diagnostics.js # IDENTITY_* / PROJECT_* 诊断码与分级输出
 │   │   └── render.js     # 日报与区间报告拼装
 │   └── infra/
 │       ├── git.js        # git 命令封装、提交读取、作者身份
+│       ├── repo-root.js  # realpath + 仓库根归一
 │       └── store.js      # 数据文件读写、归一化、迁移、损坏备份
 └── test/                 # node:test 测试与沙箱工具
 ```
@@ -42,18 +44,24 @@ work-report/
 
 ## 命令总览
 
-共 8 个叶子命令：
+共 13 个可见叶子命令（另有一个隐藏别名 `work-report whoami`）：
 
 | 命令 | 作用 |
 | --- | --- |
 | `work-report git add` | 把当前目录加入追踪列表（必须位于 Git 项目根目录） |
 | `work-report git remove` | 把当前目录移出追踪列表 |
-| `work-report git list` | 列出追踪的 Git 项目 |
+| `work-report git list` | 列出追踪的 Git 项目、身份与来源 |
 | `work-report git clear` | 清空追踪列表，`-y, --yes` 跳过确认 |
 | `work-report note add <内容...>` | 添加工作笔记，多词可不用引号 |
 | `work-report note remove <序号>` | 删除笔记，序号与 `note list` 顺序一致（最新在前） |
 | `work-report note list` | 列出全部笔记 |
 | `work-report report [period]` | 生成日报/周报/月报，默认复制到剪贴板 |
+| `work-report identity` | 交互选择要绑定到当前仓库的身份 |
+| `work-report identity list` | 列出全部身份 |
+| `work-report identity add <name> [email]` | 添加身份；首个身份不会自动设为默认 |
+| `work-report identity use <id 或序号>` | 设置默认身份 |
+| `work-report identity bind [<id 或序号> ...] [--remove]` | 绑定/解绑当前仓库，多个身份按并集统计 |
+| `work-report identity whoami` | 查看当前仓库的身份来源（`work-report whoami` 为隐藏别名） |
 
 ### Git 项目追踪
 
@@ -64,7 +72,26 @@ work-report git list      # 查看追踪列表
 work-report git clear -y  # 清空列表，-y 跳过确认
 ```
 
-`git add` 只检查当前目录下是否存在 `.git`；重复添加会提示「已在追踪列表中」。`git clear` 在非交互环境（stdin 不是 TTY）必须加 `--yes`，否则按用法错误退出。
+`git add` 会把子目录归一到仓库根；重复添加会提示「已在追踪列表中」。`git clear` 在非交互环境（stdin 不是 TTY）必须加 `--yes`，否则按用法错误退出。
+
+### 身份管理
+
+```bash
+work-report identity add Alice alice@example.com
+work-report identity add Bob                     # 无邮箱时按姓名精确匹配
+work-report identity list
+work-report identity use 1                       # 设为默认身份
+work-report identity bind 1 2                    # 当前仓库绑定多个身份
+work-report identity bind 2 --remove             # 移除指定绑定
+work-report identity bind --remove               # 移除当前仓库全部绑定
+work-report identity                             # 无参数进入交互选择
+work-report identity whoami
+```
+
+- 身份解析优先级：仓库绑定 > 默认身份 > 项目 `git config` > 全部作者。无身份时按全部作者统计，并在报告降级（退出码 4）。
+- 有邮箱的身份只按邮箱全等（大小写不敏感）匹配；无邮箱才按姓名全等，并提示 `IDENTITY_NAME_ONLY_MATCH`。
+- `identity` 未加参数时走交互流程：无身份、单身份确认、多身份编号选择、已绑定重选、`q`/空回车取消、非法输入最多 3 次；Ctrl+C 返回 130，非 TTY 环境返回 2，取消或失败不写文件。首个身份不会自动设为默认。
+- 隐藏别名 `work-report whoami` 与 `work-report identity whoami` 等价。
 
 ### 工作笔记
 
@@ -136,7 +163,8 @@ work-report report --since 2026-12-01 --until 2026-12-07
 - **按提交者时间（committer date）过滤与分组**，不是作者时间。`git log --since/--until` 作用于 committer date，区间边界按本地时区取整日。
 - **周首为周一**，周日归入上一周；`week` 固定 7 天；`month` 为自然月。
 - **rebase 会把提交归到新日期**：rebase 重写 committer date，原本在区间内的提交可能移出区间，原本在外的可能移入。
-- 每个被追踪项目使用**该项目自己的 `user.name`** 过滤作者，不继承执行命令所在目录的身份。无法解析身份时按全部作者统计，并计入降级。
+- 每个被追踪项目按身份配置解析作者：仓库绑定 > 默认身份 > 项目 `git config` > 全部作者，不继承执行命令所在目录的身份。无身份时按全部作者统计，并计入降级。
+- 有邮箱的身份只按邮箱全等（大小写不敏感）匹配；无邮箱才按姓名全等。多个绑定身份取并集，同一提交只统计一次。
 - 统计范围是各项目的所有本地分支与远程引用，**不含 stash**。
 
 #### 噪音识别
@@ -196,9 +224,10 @@ work-report report --lang zh-CN              # 覆盖环境变量
 | --- | --- |
 | 0 | 成功；`report` 无数据也属于成功 |
 | 1 | 未预期异常（入口统一打印 `❌`）；Commander 自身的未知命令、缺少必填参数、未知选项 |
-| 2 | 用法错误：非法或不存在的日期、结束早于起始、位置参数与 `--since/--until` 同用、无效动作、`note add` 缺内容、`note remove` 序号越界、`git add` 不在 Git 项目、非交互环境 `git clear` 未加 `--yes`、非法 `--lang` |
-| 3 | 数据文件损坏（备份成功或失败均返回 3） |
+| 2 | 用法错误：非法或不存在的日期、结束早于起始、位置参数与 `--since/--until` 同用、无效动作、`note add` 缺内容、`note remove` 序号越界、`git add` 不在 Git 项目、非交互环境 `git clear` 未加 `--yes`、非法 `--lang`、`identity add` 名称/邮箱/重复校验失败、`identity use/bind` 身份不存在、非 TTY 环境直接执行 `identity` 或 `identity bind` |
+| 3 | 数据层错误：数据文件损坏（备份成功或失败均返回 3）；数据文件 `schemaVersion` 高于当前支持版本时拒绝写入，`meta.json` 与 `meta.bak.json` 均不改动 |
 | 4 | 降级：追踪项目路径不存在或不是 Git 仓库、无法解析项目 `user.name`、剪贴板写入失败；已生成的报告仍会输出 |
+| 130 | 身份交互流程被 Ctrl+C 中断 |
 
 ## 数据存储
 
@@ -209,11 +238,11 @@ work-report report --lang zh-CN              # 覆盖环境变量
 3. macOS：`~/Library/Application Support/work-report/meta.json`
 4. Linux：`$XDG_DATA_HOME/work-report/meta.json`（缺省 `~/.local/share/work-report/meta.json`）
 
-数据文件在首次运行时按需创建（安装阶段不写文件），结构为：
+数据文件在首次运行时按需创建（安装阶段不写文件），每个数据目录包含 `meta.json` 与同目录镜像 `meta.bak.json`，结构为：
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "gitProjects": ["/abs/path/to/repo"],
   "notes": [
     {
@@ -223,13 +252,30 @@ work-report report --lang zh-CN              # 覆盖环境变量
       "time": "19:30:00",
       "content": "梳理测试范围"
     }
-  ]
+  ],
+  "identities": [
+    {
+      "id": "id_abcd1234",
+      "name": "Alice",
+      "email": "alice@example.com",
+      "label": "",
+      "createdAt": "2026-12-17T19:30:00.000+08:00"
+    }
+  ],
+  "defaultIdentityId": "id_abcd1234",
+  "repoBindings": {
+    "/abs/path/to/repo": ["id_abcd1234"]
+  }
 }
 ```
 
-- **迁移**：新位置的数据文件不存在、且安装目录下存在旧版 `.data/meta.json` 时，首次读取会归一化后写入新位置并提示，旧文件保留不动。
+- **写入**：`saveData` 先写 `meta.json`，成功后再把同一份完整对象写入 `meta.bak.json`；均为同目录临时文件 + rename，权限 `0600`。读取命令不写、不更新镜像。
+- **镜像恢复**：读取时仅在 `meta.json` 中某身份字段完全缺失、且 `meta.bak.json` 为 v3 且该字段有值时，才逐字段在内存恢复 `identities` / `defaultIdentityId` / `repoBindings` 并输出 `IDENTITY_RESTORED_FROM_MIRROR`；`notes` 与 `gitProjects` 始终以 `meta.json` 为准，显式 `identities: []` 不会从镜像复活。镜像损坏时静默忽略（`WORK_REPORT_DEBUG=1` 时输出一行）。
+- **身份与镜像**：身份配置（`identities`、`defaultIdentityId`、`repoBindings`）保存在 `meta.json` 中，会随用户自行同步的 `meta.json` 一起迁移；`meta.bak.json` 只是本机写后兜底，不应作为跨机配置来源。
+- **路径归一**：读取 `gitProjects` 时按仓库根归一（`realpath` + `git rev-parse --show-toplevel`），子目录与根只保留一条；只在内存归一，下一次写操作自然落盘。路径不存在或不是 Git 仓库时保留原样。
+- **迁移**：新位置的数据文件不存在、且存在旧版 `.data/meta.json` 时，首次读取会归一化为 v3 后写入新位置并同时写镜像，旧文件只读不写不删。旧文件解析失败会告警，并以空 v3 启动。可用 `WORK_REPORT_LEGACY_FILE` 覆盖旧文件路径（便于迁移副本）。
+- **升级前备份**：从 2.1.0 或更早版本升级前，建议先备份安装目录下的 `.data/meta.json`；升级后首次读取会迁移并保留原文件，但手工备份可避免误操作导致的数据丢失。
 - **损坏**：JSON 解析失败或顶层不是对象时，把文件重命名为 `meta.json.corrupt-<时间戳>`，在 stderr 提示后以退出码 3 结束；不会自动重建，需要人工确认。
-- **写入**：同目录临时文件 + rename，权限 `0600`；写前按真实路径去重，符号链接与相对路径不会产生重复项目。
 
 ## 技术栈与依赖
 
@@ -244,7 +290,7 @@ work-report report --lang zh-CN              # 覆盖环境变量
 git clone https://github.com/fireMan-34/work-report.git
 cd work-report
 npm ci
-npm test                 # node --test，当前 88 条
+npm test                 # node --test，当前 151 条
 npm run work-report -- --help
 ```
 
@@ -253,7 +299,7 @@ npm run work-report -- --help
 ## 已知限制
 
 - 只统计 Git 提交与手动笔记，不读取 PR、Issue、IM 等外部记录。
-- 作者过滤依赖各项目 `user.name`，多身份（如不同邮箱）不会被合并统计。
+- 作者过滤按身份配置执行；多个绑定身份按并集统计，但同一项目内无法按提交拆分到不同身份。
 - 日期归类使用本地时区，跨时区团队的提交可能落在不同日期。
 - 噪音识别是启发式推断，对冲突取一边、squash/rebase 场景保持保守（保留原提交）。
 - 无服务端与云端同步，多机使用需要自行同步数据文件。

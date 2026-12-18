@@ -75,9 +75,9 @@ function commit(dir, filename, message, committerDate) {
   execFileSync("git", ["commit", "-q", "-m", message], { cwd: dir, env });
 }
 
-function runCli(dir, args, extraEnv = {}) {
-  return spawnSync(process.execPath, ["index.js", ...args], {
-    cwd: dir,
+function runCli(dir, args, extraEnv = {}, cwd = dir) {
+  return spawnSync(process.execPath, [path.join(dir, "index.js"), ...args], {
+    cwd,
     encoding: "utf-8",
     env: { ...sandboxEnv(dir), ...extraEnv },
   });
@@ -87,9 +87,42 @@ function readMeta(dir) {
   return JSON.parse(fs.readFileSync(path.join(dataDir(dir), "meta.json"), "utf-8"));
 }
 
+function readBackup(dir) {
+  return JSON.parse(fs.readFileSync(path.join(dataDir(dir), "meta.bak.json"), "utf-8"));
+}
+
+// data 为字符串时按原样写入，便于构造损坏内容
+function writeMeta(dir, data) {
+  fs.mkdirSync(dataDir(dir), { recursive: true });
+  fs.writeFileSync(
+    path.join(dataDir(dir), "meta.json"),
+    typeof data === "string" ? data : JSON.stringify(data, null, 2),
+  );
+}
+
+// 写入 1.0 旧数据文件，返回路径用于只读校验
+function seedLegacy(dir, data) {
+  const file = path.join(dataDir(dir), "meta.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof data === "string" ? data : JSON.stringify(data, null, 2));
+  return file;
+}
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 function cleanup(dir) {
-  // 沙箱子进程可能刚退出，重试避免 rmdir 偶发 EAGAIN
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  // 沙箱子进程可能刚退出，EAGAIN 不在 rmSync 的重试范围内，单独重试
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+      return;
+    } catch (error) {
+      if (attempt === 5 || error.code !== "EAGAIN") throw error;
+      sleepSync(100);
+    }
+  }
 }
 
 module.exports = {
@@ -99,5 +132,8 @@ module.exports = {
   commit,
   runCli,
   readMeta,
+  readBackup,
+  writeMeta,
+  seedLegacy,
   cleanup,
 };

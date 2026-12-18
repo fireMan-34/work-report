@@ -3,9 +3,20 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { t } = require("../i18n");
+const { normalizeRepoPath } = require("./repo-root");
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const LEGACY_FILE = path.join(__dirname, "..", "..", ".data", "meta.json");
+const IDENTITY_ID_PATTERN = /^id_[a-z0-9]{8,16}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const IDENTITY_FIELDS = ["identities", "defaultIdentityId", "repoBindings"];
+
+// 每次成功写入递增，供上层缓存判断配置是否已变化
+let configRevision = 0;
+
+function getConfigRevision() {
+  return configRevision;
+}
 
 // 数据文件位置：显式注入 > 各平台用户数据目录
 function resolveDataFile() {
@@ -74,6 +85,47 @@ function normalizeNote(note) {
   };
 }
 
+// 身份 id 非法、无名无邮箱或邮箱格式非法时丢弃该条
+function normalizeIdentity(identity) {
+  if (!isPlainObject(identity)) return null;
+
+  const id = typeof identity.id === "string" ? identity.id.trim() : "";
+  if (!IDENTITY_ID_PATTERN.test(id)) return null;
+
+  const name = typeof identity.name === "string" ? identity.name.trim() : "";
+  const email = typeof identity.email === "string" ? identity.email.trim() : "";
+  if (!name && !email) return null;
+  if (email && !EMAIL_PATTERN.test(email)) return null;
+
+  return {
+    id,
+    name,
+    email,
+    label: typeof identity.label === "string" ? identity.label : "",
+    createdAt: typeof identity.createdAt === "string" ? identity.createdAt : "",
+  };
+}
+
+// 只保留绝对路径与仍存在的身份 id，单值统一归一为数组
+function normalizeBindings(source, identityIds) {
+  const bindings = {};
+  if (!isPlainObject(source)) return bindings;
+
+  for (const [rawPath, rawValue] of Object.entries(source)) {
+    if (!path.isAbsolute(rawPath)) continue;
+
+    const values = Array.isArray(rawValue) ? rawValue : [rawValue];
+    const ids = [];
+    for (const value of values) {
+      if (typeof value !== "string" || !value || !identityIds.has(value)) continue;
+      if (!ids.includes(value)) ids.push(value);
+    }
+    if (ids.length > 0) bindings[rawPath] = ids;
+  }
+
+  return bindings;
+}
+
 function normalize(data) {
   const source = isPlainObject(data) ? data : {};
   const notes = [];
@@ -89,39 +141,74 @@ function normalize(data) {
   }
 
   const gitProjects = [];
+  const seenProjects = new Set();
   for (const project of Array.isArray(source.gitProjects) ? source.gitProjects : []) {
     if (typeof project === "string" && project) {
-      gitProjects.push(project);
+      // 子目录与根共用仓库根；只在内存归一，读命令不落盘
+      const normalized = normalizeRepoPath(project);
+      if (seenProjects.has(normalized)) continue;
+      seenProjects.add(normalized);
+      gitProjects.push(normalized);
     } else {
       skipped += 1;
     }
+  }
+
+  const identities = [];
+  const seenIdentities = new Set();
+  const seenIds = new Set();
+  for (const raw of Array.isArray(source.identities) ? source.identities : []) {
+    const identity = normalizeIdentity(raw);
+    if (!identity) {
+      skipped += 1;
+      continue;
+    }
+
+    // id 是唯一键，重复 id 保留首条并计入跳过
+    if (seenIds.has(identity.id)) {
+      skipped += 1;
+      continue;
+    }
+    seenIds.add(identity.id);
+
+    // 有邮箱按邮箱小写去重，无邮箱按姓名去重；重复项不算损坏
+    const key = identity.email ? identity.email.toLowerCase() : identity.name;
+    if (seenIdentities.has(key)) continue;
+    seenIdentities.add(key);
+    identities.push(identity);
+  }
+
+  const identityIds = new Set(identities.map((identity) => identity.id));
+  let defaultIdentityId =
+    typeof source.defaultIdentityId === "string" && source.defaultIdentityId
+      ? source.defaultIdentityId
+      : null;
+  if (defaultIdentityId && !identityIds.has(defaultIdentityId)) {
+    console.error(t("infra.store.identityDefaultDropped", { id: defaultIdentityId }));
+    defaultIdentityId = null;
   }
 
   if (skipped > 0) {
     console.error(t("infra.store.skipped", { count: skipped }));
   }
 
-  return { schemaVersion: SCHEMA_VERSION, gitProjects, notes };
-}
+  const normalized = {
+    schemaVersion: SCHEMA_VERSION,
+    gitProjects,
+    notes,
+    identities,
+    defaultIdentityId,
+    repoBindings: normalizeBindings(source.repoBindings, identityIds),
+  };
 
-// 写入前按真实路径去重，避免软链/相对路径产生重复项目
-function dedupeProjects(projects) {
-  const seen = new Set();
-  const result = [];
+  // 原始版本以不可枚举字段带出：既不进入写入内容，也能在 readData 归一后继续阻止 saveData 降级写入
+  const rawVersion = Number(source.rawSchemaVersion ?? source.schemaVersion);
+  Object.defineProperty(normalized, "rawSchemaVersion", {
+    value: Number.isFinite(rawVersion) ? rawVersion : 0,
+    enumerable: false,
+  });
 
-  for (const project of projects) {
-    let resolved;
-    try {
-      resolved = fs.realpathSync(project);
-    } catch (error) {
-      resolved = path.resolve(project);
-    }
-    if (seen.has(resolved)) continue;
-    seen.add(resolved);
-    result.push(resolved);
-  }
-
-  return result;
+  return normalized;
 }
 
 function backupCorrupt(file) {
@@ -149,6 +236,55 @@ function readJson(file) {
   return parsed;
 }
 
+function backupFile(file) {
+  return path.join(path.dirname(file), "meta.bak.json");
+}
+
+// 镜像只用于恢复，损坏时静默忽略；调试模式留一行线索
+function readBackup(file) {
+  const mirror = backupFile(file);
+  if (!fs.existsSync(mirror)) return null;
+
+  try {
+    const parsed = JSON.parse(fs.readFileSync(mirror, "utf-8"));
+    if (!isPlainObject(parsed)) {
+      throw new Error(t("infra.store.legacyNotObject"));
+    }
+    return parsed;
+  } catch (error) {
+    if (process.env.WORK_REPORT_DEBUG === "1") {
+      fs.writeSync(2, `${t("infra.store.backupIgnored", { file: mirror, message: error.message })}\n`);
+    }
+    return null;
+  }
+}
+
+function hasMirrorValue(field, value) {
+  if (field === "identities") return Array.isArray(value) && value.length > 0;
+  if (field === "defaultIdentityId") return typeof value === "string" && value.length > 0;
+  return isPlainObject(value) && Object.keys(value).length > 0;
+}
+
+// 只补回完全缺失的身份字段；显式空值（如 identities: []）视为用户清空，不恢复
+function restoreFromMirror(raw, mirror) {
+  if (!isPlainObject(mirror) || Number(mirror.schemaVersion) !== SCHEMA_VERSION) return raw;
+
+  const merged = { ...raw };
+  const restored = [];
+  for (const field of IDENTITY_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(raw, field)) continue;
+    if (!hasMirrorValue(field, mirror[field])) continue;
+    merged[field] = mirror[field];
+    restored.push(field);
+  }
+
+  if (restored.length > 0) {
+    fs.writeSync(2, `${t("infra.store.identityRestored", { fields: restored.join(", ") })}\n`);
+  }
+
+  return merged;
+}
+
 // 同目录临时文件 + rename，权限 0600
 function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -169,41 +305,83 @@ function writeJson(file, data) {
   }
 }
 
+function resolveLegacyFile() {
+  return process.env.WORK_REPORT_LEGACY_FILE || LEGACY_FILE;
+}
+
 function migrateLegacy(file) {
-  let legacy;
+  const legacy = resolveLegacyFile();
+
+  let parsed;
   try {
-    legacy = JSON.parse(fs.readFileSync(LEGACY_FILE, "utf-8"));
+    parsed = JSON.parse(fs.readFileSync(legacy, "utf-8"));
   } catch (error) {
+    fs.writeSync(2, `${t("infra.store.legacyUnreadable", { legacy, message: error.message })}\n`);
     return;
   }
-  writeJson(file, normalize(legacy));
-  console.log(t("infra.store.migrated", { file, legacy: LEGACY_FILE }));
+  if (!isPlainObject(parsed)) {
+    fs.writeSync(
+      2,
+      `${t("infra.store.legacyUnreadable", { legacy, message: t("infra.store.legacyNotObject") })}\n`,
+    );
+    return;
+  }
+
+  const normalized = normalize(parsed);
+
+  // 旧文件只读不写不删
+  writeJson(file, normalized);
+  writeJson(backupFile(file), normalized);
+  console.log(t("infra.store.migrated", { file, legacy }));
 }
 
 async function readData() {
   const file = resolveDataFile();
 
   if (!fs.existsSync(file)) {
-    if (fs.existsSync(LEGACY_FILE)) {
+    const legacy = resolveLegacyFile();
+    if (fs.existsSync(legacy)) {
       migrateLegacy(file);
     }
     if (!fs.existsSync(file)) {
-      writeJson(file, normalize(null));
-      return normalize(null);
+      const empty = normalize(null);
+      writeJson(file, empty);
+      return empty;
     }
   }
 
-  return normalize(readJson(file));
+  const raw = readJson(file);
+  return normalize(restoreFromMirror(raw, readBackup(file)));
 }
 
+function createSchemaError(version) {
+  const error = new Error(
+    t("infra.store.error.schemaTooNew", { version, supported: SCHEMA_VERSION }),
+  );
+  error.code = "SCHEMA_TOO_NEW";
+  error.schemaVersion = version;
+  error.exitCode = 3;
+  return error;
+}
+
+// 顶层 catch 读取结构化错误码；更高版本数据文件只读
 async function saveData(data) {
   const file = resolveDataFile();
   const normalized = normalize(data);
-  normalized.gitProjects = dedupeProjects(normalized.gitProjects);
+
+  if (normalized.rawSchemaVersion > SCHEMA_VERSION) {
+    throw createSchemaError(normalized.rawSchemaVersion);
+  }
+
   writeJson(file, normalized);
+  writeJson(backupFile(file), normalized);
+  configRevision += 1;
 }
 
+exports.SCHEMA_VERSION = SCHEMA_VERSION;
 exports.formatCreatedAt = formatCreatedAt;
 exports.formatDate = formatDate;
+exports.getConfigRevision = getConfigRevision;
+exports.normalize = normalize;
 exports.readData = readData;
 exports.saveData = saveData;

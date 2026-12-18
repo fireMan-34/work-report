@@ -2,6 +2,15 @@
 module.exports = {
   "cli.description": "全局工作记录工具：Git追踪+工作笔记+日报生成",
   "cli.option.lang": "输出语言：zh-CN / en（默认 zh-CN，也可用 WORK_REPORT_LANG）",
+  "cli.helpDaily":
+    "\n日常路径：\n" +
+    '  1. 记录笔记：work-report note add "今日工作"\n' +
+    "  2. 追踪项目：work-report git add\n" +
+    "  3. 生成日报：work-report report\n" +
+    "\n示例：\n" +
+    "  $ work-report identity add Alice alice@example.com\n" +
+    "  $ work-report identity bind 1\n" +
+    "  $ work-report whoami\n",
 
   "common.errorPrefix": "❌ {message}",
   "common.error.unsupportedLocale": "❌ 不支持的语言：{value}（可选：zh-CN / en）",
@@ -16,6 +25,13 @@ module.exports = {
   "git.notTracked": "⚠️  当前项目未被追踪",
   "git.removed": "✅ 已移除Git项目追踪：",
   "git.listTitle": "Git项目追踪列表：",
+  "git.list.columns": "路径 | 身份 | 来源",
+  "git.list.identityNone": "未配置",
+  "git.list.source.binding": "仓库绑定",
+  "git.list.source.default": "默认身份",
+  "git.list.source.config": "项目配置",
+  "git.list.source.all": "全部作者",
+  "git.list.source.none": "未配置",
   "git.error.needYes": "❌ 非交互环境清空追踪列表需要加 --yes 确认",
   "git.clearCancelled": "⚠️  已取消清空追踪列表",
   "git.cleared": "✅ 已清空Git项目追踪列表",
@@ -31,6 +47,47 @@ module.exports = {
   "note.empty": "📝 暂无工作笔记",
   "note.listTitle": "📝 所有工作笔记：",
   "note.error.invalidAction": "❌ 无效动作！支持 add / remove / list",
+
+  "identity.description": "管理身份：list / add / use / bind / whoami（无参数进入交互绑定）",
+  "identity.list.description": "列出全部身份",
+  "identity.list.empty": "📝 暂无身份",
+  "identity.listTitle": "身份列表：",
+  "identity.list.item": "{index}. {identity}（{id}）{marker}",
+  "identity.list.defaultMark": "（默认）",
+  "identity.add.description": "添加身份；首个身份不会自动设为默认",
+  "identity.add.argument.name": "身份名称",
+  "identity.add.argument.email": "邮箱（可选，用于精确匹配）",
+  "identity.add.added": "✅ 已添加身份 {identity}（{id}）",
+  "identity.add.error.nameRequired": "❌ 请输入身份名称",
+  "identity.add.error.emailInvalid": "❌ 邮箱格式非法：{email}",
+  "identity.add.error.duplicate": "❌ 身份已存在：{identity}",
+  "identity.use.description": "把指定身份设为默认身份",
+  "identity.use.argument.target": "身份 id 或 list 中的序号",
+  "identity.use.used": "✅ 默认身份已设为 {identity}",
+  "identity.use.error.notFound": "❌ 身份不存在：{target}",
+  "identity.bind.description": "绑定当前仓库到身份；无参数进入交互选择",
+  "identity.bind.argument.targets": "身份 id 或序号，可多个",
+  "identity.bind.option.remove": "移除当前仓库的绑定",
+  "identity.bind.bound": "✅ 已将当前仓库绑定到：{identities}",
+  "identity.bind.removed": "✅ 已移除当前仓库绑定：{identities}",
+  "identity.bind.removedAll": "✅ 已移除当前仓库的全部绑定",
+  "identity.bind.error.notFound": "❌ 身份不存在：{target}",
+  "identity.whoami.description": "查看当前仓库的身份来源",
+  "identity.whoami.source": "身份来源：{source}",
+  "identity.whoami.authors": "作者：{authors}",
+  "identity.whoami.ids": "身份 ID：{ids}",
+  "identity.whoami.none": "作者：未配置",
+  "identity.whoami.all": "作者：全部作者",
+  "identity.flow.nonTTY": "❌ 非交互环境请使用 work-report identity bind <id|序号>",
+  "identity.flow.noIdentities": "⚠️  暂无身份，请先执行 work-report identity add <name> [email]",
+  "identity.flow.currentBinding": "当前仓库已绑定：{identity}",
+  "identity.flow.confirmSingle": "确认将 {identity} 绑定到当前仓库？(y/N) ",
+  "identity.flow.choose": "请选择要绑定的身份序号（q 取消）：",
+  "identity.flow.bound": "✅ 已将 {identity} 绑定到当前仓库",
+  "identity.flow.cancelled": "⚠️  已取消",
+  "identity.flow.invalid": "❌ 无效输入，请重试（剩余 {remaining} 次）",
+  "identity.flow.tooManyAttempts": "❌ 输入错误次数过多，已取消",
+  "identity.flow.interrupted": "⚠️  已中断",
 
   "report.argument.period": "日报/周报/月报区间：{usage}，缺省为今日",
   "report.description": "生成工作日报/周报/月报，并复制到剪贴板",
@@ -111,6 +168,25 @@ module.exports = {
     other: "⚠️  已跳过 {count} 条无法解析的数据",
   },
   "infra.store.error.backupFailed": "⚠️  数据文件损坏且备份失败：{file}（{message}）",
+  "infra.store.error.schemaTooNew":
+    "数据文件版本 {version} 高于当前支持的 {supported}，已拒绝写入（请升级 work-report）",
   "infra.store.corruptBackedUp": "⚠️  数据文件损坏，已备份为 {backup}",
   "infra.store.migrated": "已迁移旧数据到 {file}（原文件保留：{legacy}）",
+  "infra.store.legacyUnreadable": "⚠️  旧数据文件无法解析，已忽略并继续：{legacy}（{message}）",
+  "infra.store.legacyNotObject": "内容不是 JSON 对象",
+  "infra.store.identityDefaultDropped": "⚠️  默认身份不存在，已重置为 null：{id}",
+  "infra.store.identityRestored":
+    "⚠️  IDENTITY_RESTORED_FROM_MIRROR：已从 meta.bak.json 恢复身份字段 {fields}",
+  "infra.store.backupIgnored": "meta.bak.json 已忽略：{file}（{message}）",
+
+  "diagnostics.IDENTITY_ALL_AUTHORS": "IDENTITY_ALL_AUTHORS：未配置身份，已按全部作者统计：{path}",
+  "diagnostics.IDENTITY_NAME_ONLY_MATCH":
+    "IDENTITY_NAME_ONLY_MATCH：身份 {name} 无邮箱，仅按姓名精确匹配",
+  "diagnostics.IDENTITY_REGEX_FALLBACK":
+    "IDENTITY_REGEX_FALLBACK：作者标识含无法安全构造的字符，已放弃 --author 预过滤：{value}",
+  "diagnostics.IDENTITY_RESTORED_FROM_MIRROR":
+    "IDENTITY_RESTORED_FROM_MIRROR：已从 meta.bak.json 恢复身份字段：{fields}",
+  "diagnostics.PROJECT_PATH_MISSING": "PROJECT_PATH_MISSING：路径不存在：{path}",
+  "diagnostics.PROJECT_NOT_REPO": "PROJECT_NOT_REPO：不是 Git 仓库：{path}",
+  "diagnostics.PROJECT_SKIPPED": "PROJECT_SKIPPED：项目不可用：{path}",
 };
