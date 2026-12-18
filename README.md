@@ -155,8 +155,26 @@ work-report report --since 2026-12-01 --until 2026-12-07
 | `--stdout` | 只输出纯文本正文：不加分隔线、不写剪贴板；折叠提示走 stderr |
 | `--show-noise` | 连同被折叠的空提交/冗余合并/重复提交/自动快照一起输出 |
 | `--no-classify` | 关闭噪音识别，回退为原始提交列表 |
+| `--view <plain\|im\|weekly>` | 输出视图，默认 `plain`；与区间参数互不影响 |
 
 无数据时不生成报告、不碰剪贴板，只输出提示与下一步命令；退出码仍为 0（若同时存在降级则为 4）。
+
+#### 报告视图（`--view`）
+
+`report` 支持三种视图，默认 `plain`；视图与区间解耦，例如 `report week` 仍默认使用 `plain`：
+
+| 视图 | 说明 |
+| --- | --- |
+| `plain` | 与 2.2.0 输出逐字节一致，已冻结。默认日报不带标题，区间报告带标题与 `【YYYY-MM-DD】` 分区 |
+| `im` | 全局时间线，按笔记/提交时间升序排列，无编号；笔记行为 `- 内容`，提交行为 `- [项目] 内容（标签）` |
+| `weekly` | 按天分段（`MM-DD 周X`），全文连续编号；首行为区间标题，第二行为摘要 `共 N 天有记录：N 条笔记，N 条提交` |
+
+```bash
+work-report report week --view im
+work-report report week --view weekly --stdout --no-clipboard
+```
+
+`--view` 仅接受 `plain` / `im` / `weekly`；其他值在 stderr 提示「不支持的视图」，退出码为 2，stdout 为空。
 
 #### 统计口径
 
