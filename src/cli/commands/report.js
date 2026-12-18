@@ -3,10 +3,17 @@ const path = require("node:path");
 
 const { getRepoName, inspectCandidates, listCommits, resolveProjectIdentity } = require("../../infra/git");
 const { formatCreatedAt, readData } = require("../../infra/store");
-const { classifyCommits, summarizeFolded } = require("../../domain/classify");
+const { classifyCommits } = require("../../domain/classify");
 const { CODES, emitDiagnostic } = require("../../domain/diagnostics");
-const { PERIOD_USAGE, formatDateKey, resolveRequestedPeriod } = require("../../domain/period");
-const { renderRangeReport, renderReport } = require("../../domain/render");
+const { PERIOD_USAGE, resolveRequestedPeriod } = require("../../domain/period");
+const { buildReportJson } = require("../../domain/report-json");
+const { buildReportModel } = require("../../domain/report-model");
+const {
+  DEFAULT_VIEW,
+  buildFoldedHint,
+  isSupportedView,
+  renderView,
+} = require("../../domain/views");
 const { t } = require("../../i18n");
 const { withLangOption } = require("../lang");
 
@@ -30,52 +37,56 @@ async function copyToClipboard(text) {
   }
 }
 
-function pushTo(map, key, value) {
-  if (!map.has(key)) {
-    map.set(key, []);
-  }
-  map.get(key).push(value);
-}
-
-// 区间标题只在非默认日报时输出，默认日报保持 2.0.0 的纯正文
-function buildGroups(range, notesByDate, worksByDate) {
-  const dates = new Set([...notesByDate.keys(), ...worksByDate.keys()]);
-  return [...dates]
-    .filter((date) => date >= range.startDate && date <= range.endDate)
-    .sort()
-    .map((date) => ({
-      date,
-      notes: notesByDate.get(date) || [],
-      works: worksByDate.get(date) || [],
-    }));
-}
-
 // 分类失败或候选超限时一律退回原始列表，保证不因识别问题丢数据
-async function shortlistCommits(projectPath, commits, options, folded) {
+async function shortlistCommits(
+  projectPath,
+  commits,
+  options,
+  folded,
+  includeNoise = false,
+  warnings = [],
+) {
   if (options.classify === false) {
-    return commits.map((commit) => ({ commit, label: "" }));
+    return {
+      items: commits.map((commit) => ({ commit, tag: "", noiseKind: null })),
+      failed: false,
+    };
   }
 
   const inspection = await inspectCandidates({ projectPath, commits });
   if (!inspection.ok || inspection.skipped) {
+    warnings.push({ code: CODES.CLASSIFY_SKIPPED, params: { path: projectPath } });
     const prefix = inspection.ok ? "ℹ️ " : "⚠️ ";
     console.error(
       `${prefix} ${t("report.classifySkipped", { path: projectPath, reason: inspection.reason })}`,
     );
-    return commits.map((commit) => ({ commit, label: "" }));
+    return {
+      items: commits.map((commit) => ({ commit, tag: "", noiseKind: null })),
+      failed: !inspection.ok,
+    };
   }
 
   const classified = classifyCommits(commits, { details: inspection.details });
   folded.push(...classified.folded);
 
-  const labelByHash = new Map(
-    [...classified.kept, ...classified.folded].map((item) => [item.commit.hash, item.label]),
-  );
+  const infoByHash = new Map();
+  for (const item of classified.kept) {
+    infoByHash.set(item.commit.hash, { tag: item.tag || "", noiseKind: null });
+  }
+  for (const item of classified.folded) {
+    infoByHash.set(item.commit.hash, { tag: "", noiseKind: item.kind });
+  }
   const keptHashes = new Set(classified.kept.map((item) => item.commit.hash));
 
-  return commits
-    .filter((commit) => options.showNoise || keptHashes.has(commit.hash))
-    .map((commit) => ({ commit, label: labelByHash.get(commit.hash) || "" }));
+  return {
+    items: commits
+      .filter((commit) => includeNoise || options.showNoise || keptHashes.has(commit.hash))
+      .map((commit) => ({
+        commit,
+        ...(infoByHash.get(commit.hash) || { tag: "", noiseKind: null }),
+      })),
+    failed: false,
+  };
 }
 
 function registerReportCommand(program) {
@@ -89,9 +100,23 @@ function registerReportCommand(program) {
     .option("--stdout", t("report.option.stdout"))
     .option("--show-noise", t("report.option.showNoise"))
     .option("--no-classify", t("report.option.noClassify"))
+    .option("--view <name>", t("report.option.view"), DEFAULT_VIEW)
+    .option("--json", t("report.option.json"))
     .addHelpText("after", t("report.helpExamples"));
 
   withLangOption(command).action(async (period, options) => {
+      if (options.json && command.getOptionValueSource("view") === "cli") {
+        console.error(t("report.error.jsonViewConflict"));
+        process.exitCode = 2;
+        return;
+      }
+
+      if (!isSupportedView(options.view)) {
+        console.error(t("report.error.invalidView", { value: options.view }));
+        process.exitCode = 2;
+        return;
+      }
+
       let range;
       try {
         range = resolveRequestedPeriod(period, {
@@ -113,15 +138,14 @@ function registerReportCommand(program) {
         ? undefined
         : formatCreatedAt(new Date(range.endExclusive.getTime() - 1));
 
-      const notesByDate = new Map();
-      for (const note of data.notes) {
-        if (note.date < range.startDate || note.date > range.endDate) continue;
-        pushTo(notesByDate, note.date, note);
-      }
-
-      const worksByDate = new Map();
-      const works = [];
+      const notes = data.notes.map((note) => ({
+        date: note.date,
+        content: note.content,
+        createdAt: note.createdAt,
+      }));
+      const projects = [];
       const folded = [];
+      const warnings = [];
       let degraded = false;
 
       for (const project of data.gitProjects) {
@@ -129,13 +153,27 @@ function registerReportCommand(program) {
         const projectName = await getRepoName(projectPath);
         const identity = await resolveProjectIdentity(projectPath);
         for (const warning of identity.warnings) {
-          if (warning.code === CODES.IDENTITY_ALL_AUTHORS) {
+          const code = warning.code;
+          if (code === CODES.IDENTITY_ALL_AUTHORS) {
             degraded = true;
           }
-          if (String(warning.code).startsWith("IDENTITY_")) {
-            emitDiagnostic(warning.code, warning.params || {});
+          if (options.json || String(code).startsWith("IDENTITY_")) {
+            emitDiagnostic(code, warning.params || {});
           }
+          warnings.push({ code, params: warning.params || {} });
         }
+
+        const projectEntry = {
+          path: projectPath,
+          name: projectName,
+          identity: {
+            source: identity.source,
+            ids: identity.ids,
+            authors: identity.authors,
+            exact: identity.exact,
+          },
+          commits: [],
+        };
 
         const result = await listCommits({
           projectPath,
@@ -145,6 +183,8 @@ function registerReportCommand(program) {
         });
         if (!result.ok) {
           degraded = true;
+          warnings.push({ code: CODES.PROJECT_SKIPPED, params: { path: projectPath } });
+          projects.push(projectEntry);
           console.error(
             `⚠️  ${t("report.projectSkipped", { path: projectPath, reason: result.reason })}`,
           );
@@ -153,28 +193,53 @@ function registerReportCommand(program) {
 
         // git log 默认新提交在前，日报按时间正序输出
         const commits = result.commits.slice().reverse();
-        for (const item of await shortlistCommits(projectPath, commits, options, folded)) {
+        const shortlist = await shortlistCommits(
+          projectPath,
+          commits,
+          options,
+          folded,
+          options.json,
+          warnings,
+        );
+        if (shortlist.failed) {
+          degraded = true;
+        }
+        for (const item of shortlist.items) {
           const committedAt = new Date(item.commit.committerDate);
           if (Number.isNaN(committedAt.getTime())) continue;
-          const date = formatDateKey(committedAt);
-          const suffix = item.label ? `（${item.label}）` : "";
-          const text = `${projectName}：${item.commit.subject}${suffix}`;
-          works.push({ date, text });
-          pushTo(worksByDate, date, text);
+          projectEntry.commits.push({
+            hash: item.commit.hash,
+            subject: item.commit.subject,
+            committerDate: item.commit.committerDate,
+            tag: item.tag,
+            noiseKind: item.noiseKind,
+          });
         }
+        projects.push(projectEntry);
       }
 
-      const dayWorks = isDefault ? works.map((work) => work.text) : undefined;
-      const groups = isDefault ? undefined : buildGroups(range, notesByDate, worksByDate);
+      const model = buildReportModel({
+        period: {
+          kind: range.kind,
+          startDate: range.startDate,
+          // 默认日报旧行为只传 --since，不设提交上界
+          endDate: isDefault ? null : range.endDate,
+          notesEndDate: range.endDate,
+          days: range.days,
+        },
+        notes,
+        projects,
+        folded,
+        warnings,
+        degraded,
+      });
 
-      const hasContent = isDefault
-        ? (notesByDate.get(range.startDate) || []).length > 0 || dayWorks.length > 0
-        : groups.some((group) => group.notes.length > 0 || group.works.length > 0);
+      const hasContent = model.stats.noteCount > 0 || model.stats.commitCount > 0;
 
-      // 折叠计数只在默认折叠时提示；--stdout 走 stderr，保持管道输出纯净
+      // 折叠计数只在默认折叠的文本视图提示；--json 与 --stdout 保持输出纯净
       const foldedHint =
-        !options.showNoise && folded.length > 0
-          ? t("report.foldedHint", { count: folded.length, summary: summarizeFolded(folded) })
+        !options.json && !options.showNoise && model.stats.foldedCount > 0
+          ? buildFoldedHint(model)
           : "";
       const printFoldedHint = () => {
         if (!foldedHint) return;
@@ -185,8 +250,8 @@ function registerReportCommand(program) {
         }
       };
 
-      // 空数据不生成日报、不碰剪贴板，直接给出下一步
-      if (!hasContent) {
+      // 空数据不生成日报、不碰剪贴板，直接给出下一步；JSON 始终输出完整对象
+      if (!options.json && !hasContent) {
         const label = isDefault
           ? t("report.emptyToday")
           : t("report.emptyRange", {
@@ -198,38 +263,45 @@ function registerReportCommand(program) {
         console.log(chalk.yellow(`📝 ${label}`));
         console.log(t("report.emptyNextStep"));
         printFoldedHint();
-        if (degraded) {
+        if (model.degraded) {
           process.exitCode = 4;
         }
         return;
       }
 
-      const report = isDefault
-        ? renderReport({ todayNotes: notesByDate.get(range.startDate) || [], dayWorks })
-        : renderRangeReport({ title: range.title, groups });
-
-      if (options.stdout) {
-        process.stdout.write(report);
+      if (options.json) {
+        const payload = buildReportJson({ model, data, projects });
+        process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
       } else {
-        console.log(chalk.blue("\n" + "=".repeat(40)));
-        console.log(report);
-        console.log(chalk.blue("=".repeat(40)));
-      }
-      printFoldedHint();
+        const report = renderView(options.view, {
+          model,
+          title: range.title,
+          isDefault,
+        });
 
-      // 复制到剪贴板：只有真实写入成功才提示
-      if (options.clipboard && !options.stdout) {
-        try {
-          await copyToClipboard(report);
-          console.log(chalk.green(`\n${t("report.copied")}`));
-        } catch (error) {
-          degraded = true;
-          console.error(`⚠️  ${t("report.error.copyFailed", { message: (error && error.message) || error })}`);
-          console.error(t("report.error.copyFailedHint"));
+        if (options.stdout) {
+          process.stdout.write(report);
+        } else {
+          console.log(chalk.blue("\n" + "=".repeat(40)));
+          console.log(report);
+          console.log(chalk.blue("=".repeat(40)));
+        }
+        printFoldedHint();
+
+        // 复制到剪贴板：只有真实写入成功才提示
+        if (options.clipboard && !options.stdout) {
+          try {
+            await copyToClipboard(report);
+            console.log(chalk.green(`\n${t("report.copied")}`));
+          } catch (error) {
+            degraded = true;
+            console.error(`⚠️  ${t("report.error.copyFailed", { message: (error && error.message) || error })}`);
+            console.error(t("report.error.copyFailedHint"));
+          }
         }
       }
 
-      if (degraded) {
+      if (model.degraded || degraded) {
         process.exitCode = 4;
       }
     });

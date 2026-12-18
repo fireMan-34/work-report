@@ -332,7 +332,7 @@ function migrateLegacy(file) {
   // 旧文件只读不写不删
   writeJson(file, normalized);
   writeJson(backupFile(file), normalized);
-  console.log(t("infra.store.migrated", { file, legacy }));
+  console.error(t("infra.store.migrated", { file, legacy }));
 }
 
 async function readData() {

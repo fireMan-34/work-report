@@ -101,6 +101,8 @@ module.exports = {
   "report.option.stdout": "Print plain report text only: no separators, no clipboard",
   "report.option.showNoise": "Include folded noise (empty commits / redundant merges / duplicates / snapshots)",
   "report.option.noClassify": "Disable noise detection and list raw commits",
+  "report.option.view": "Output view: plain / im / weekly (default: plain)",
+  "report.option.json": "Output schemaVersion 1 JSON (implies --stdout and --no-clipboard; cannot be combined with --view)",
   "report.helpExamples":
     "\nExamples:\n" +
     "  $ work-report report                          Today's report (default)\n" +
@@ -135,6 +137,21 @@ module.exports = {
   "report.error.copyFailedHint":
     "Retry, or use work-report report --no-clipboard and copy the terminal output",
   "report.error.unsupportedPeriod": "Supported periods: {usage}",
+  "report.error.invalidView": "❌ Unsupported view: {value} (choose from: plain / im / weekly)",
+  "report.error.jsonViewConflict": "❌ --json cannot be combined with --view",
+  "report.im.title.day": "{date} Daily Report",
+  "report.im.title.range": "{start} ~ {end} Work Log",
+  "report.weekly.summary": "{days} {daysUnit} with records: {notes} {notesUnit}, {commits} {commitsUnit}",
+  "report.weekly.daysUnit": { one: "day", other: "days" },
+  "report.weekly.notesUnit": { one: "note", other: "notes" },
+  "report.weekly.commitsUnit": { one: "commit", other: "commits" },
+  "report.weekday.1": "Mon",
+  "report.weekday.2": "Tue",
+  "report.weekday.3": "Wed",
+  "report.weekday.4": "Thu",
+  "report.weekday.5": "Fri",
+  "report.weekday.6": "Sat",
+  "report.weekday.7": "Sun",
 
   "period.error.invalidDate": "Invalid date: {value} (expected YYYY-MM-DD)",
   "period.error.dateNotExist": "Invalid date: {value} (no such date)",

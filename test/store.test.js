@@ -125,7 +125,7 @@ test("旧 .data/meta.json 在首次运行时 best-effort 迁移", () => {
 
     const result = support.runCli(dir, ["note", "list"], { WORK_REPORT_DATA_DIR: dataHome(dir) });
     assert.strictEqual(result.status, 0, result.stderr);
-    assert.ok(result.stdout.includes("已迁移旧数据"), result.stdout);
+    assert.ok(result.stderr.includes("已迁移旧数据"), result.stderr);
     assert.ok(result.stdout.includes("旧笔记"), result.stdout);
 
     const migrated = readJsonFile(metaFile(dir));
@@ -309,7 +309,7 @@ test("迁移：WORK_REPORT_LEGACY_FILE 可指向旧文件副本", () => {
       WORK_REPORT_LEGACY_FILE: copy,
     });
     assert.strictEqual(result.status, 0, result.stderr);
-    assert.ok(result.stdout.includes("已迁移旧数据"), result.stdout);
+    assert.ok(result.stderr.includes("已迁移旧数据"), result.stderr);
     assert.ok(result.stdout.includes("副本笔记"), result.stdout);
     assert.strictEqual(readJsonFile(metaFile(dir)).notes[0].content, "副本笔记");
     assert.ok(fs.existsSync(copy), "旧文件副本不应被删除");
