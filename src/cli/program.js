@@ -4,6 +4,7 @@ const pkg = require("../../package.json");
 const { t } = require("../i18n");
 const { withLangOption } = require("./lang");
 const { registerGitCommand } = require("./commands/git");
+const { registerIdentityCommand, whoamiAction } = require("./commands/identity");
 const { registerNoteCommand } = require("./commands/note");
 const { registerReportCommand } = require("./commands/report");
 
@@ -12,12 +13,19 @@ const program = new Command();
 program
   .name("work-report")
   .description(t("cli.description"))
-  .version(pkg.version);
+  .version(pkg.version)
+  .addHelpText("after", t("cli.helpDaily"));
 
 withLangOption(program);
 
 registerGitCommand(program);
+registerIdentityCommand(program);
 registerNoteCommand(program);
 registerReportCommand(program);
+
+const whoami = program
+  .command("whoami", { hidden: true })
+  .description(t("identity.whoami.description"));
+withLangOption(whoami).action(whoamiAction);
 
 exports.program = program;
