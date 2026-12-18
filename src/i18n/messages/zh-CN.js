@@ -16,6 +16,13 @@ module.exports = {
   "git.notTracked": "⚠️  当前项目未被追踪",
   "git.removed": "✅ 已移除Git项目追踪：",
   "git.listTitle": "Git项目追踪列表：",
+  "git.list.columns": "路径 | 身份 | 来源",
+  "git.list.identityNone": "未配置",
+  "git.list.source.binding": "仓库绑定",
+  "git.list.source.default": "默认身份",
+  "git.list.source.config": "项目配置",
+  "git.list.source.all": "全部作者",
+  "git.list.source.none": "未配置",
   "git.error.needYes": "❌ 非交互环境清空追踪列表需要加 --yes 确认",
   "git.clearCancelled": "⚠️  已取消清空追踪列表",
   "git.cleared": "✅ 已清空Git项目追踪列表",
@@ -121,4 +128,15 @@ module.exports = {
   "infra.store.identityRestored":
     "⚠️  IDENTITY_RESTORED_FROM_MIRROR：已从 meta.bak.json 恢复身份字段 {fields}",
   "infra.store.backupIgnored": "meta.bak.json 已忽略：{file}（{message}）",
+
+  "diagnostics.IDENTITY_ALL_AUTHORS": "IDENTITY_ALL_AUTHORS：未配置身份，已按全部作者统计：{path}",
+  "diagnostics.IDENTITY_NAME_ONLY_MATCH":
+    "IDENTITY_NAME_ONLY_MATCH：身份 {name} 无邮箱，仅按姓名精确匹配",
+  "diagnostics.IDENTITY_REGEX_FALLBACK":
+    "IDENTITY_REGEX_FALLBACK：作者标识含无法安全构造的字符，已放弃 --author 预过滤：{value}",
+  "diagnostics.IDENTITY_RESTORED_FROM_MIRROR":
+    "IDENTITY_RESTORED_FROM_MIRROR：已从 meta.bak.json 恢复身份字段：{fields}",
+  "diagnostics.PROJECT_PATH_MISSING": "PROJECT_PATH_MISSING：路径不存在：{path}",
+  "diagnostics.PROJECT_NOT_REPO": "PROJECT_NOT_REPO：不是 Git 仓库：{path}",
+  "diagnostics.PROJECT_SKIPPED": "PROJECT_SKIPPED：项目不可用：{path}",
 };

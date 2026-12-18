@@ -16,6 +16,13 @@ module.exports = {
   "git.notTracked": "⚠️  This project is not tracked",
   "git.removed": "✅ Stopped tracking Git project: ",
   "git.listTitle": "Tracked Git projects:",
+  "git.list.columns": "Path | Identity | Source",
+  "git.list.identityNone": "Not configured",
+  "git.list.source.binding": "Repo binding",
+  "git.list.source.default": "Default identity",
+  "git.list.source.config": "Project config",
+  "git.list.source.all": "All authors",
+  "git.list.source.none": "Not configured",
   "git.error.needYes": "❌ Clearing tracked projects in a non-interactive shell requires --yes",
   "git.clearCancelled": "⚠️  Cancelled clearing tracked projects",
   "git.cleared": "✅ Cleared all tracked Git projects",
@@ -125,4 +132,16 @@ module.exports = {
   "infra.store.identityRestored":
     "⚠️  IDENTITY_RESTORED_FROM_MIRROR: restored identity fields from meta.bak.json: {fields}",
   "infra.store.backupIgnored": "meta.bak.json ignored: {file} ({message})",
+
+  "diagnostics.IDENTITY_ALL_AUTHORS":
+    "IDENTITY_ALL_AUTHORS: no identity configured, counting all authors: {path}",
+  "diagnostics.IDENTITY_NAME_ONLY_MATCH":
+    "IDENTITY_NAME_ONLY_MATCH: identity {name} has no email, matching by exact name only",
+  "diagnostics.IDENTITY_REGEX_FALLBACK":
+    "IDENTITY_REGEX_FALLBACK: author identifier cannot be escaped safely, --author prefilter skipped: {value}",
+  "diagnostics.IDENTITY_RESTORED_FROM_MIRROR":
+    "IDENTITY_RESTORED_FROM_MIRROR: restored identity fields from meta.bak.json: {fields}",
+  "diagnostics.PROJECT_PATH_MISSING": "PROJECT_PATH_MISSING: path does not exist: {path}",
+  "diagnostics.PROJECT_NOT_REPO": "PROJECT_NOT_REPO: not a Git repository: {path}",
+  "diagnostics.PROJECT_SKIPPED": "PROJECT_SKIPPED: project unavailable: {path}",
 };

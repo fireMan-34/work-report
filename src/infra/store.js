@@ -1,15 +1,22 @@
-const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
 const { t } = require("../i18n");
+const { normalizeRepoPath } = require("./repo-root");
 
 const SCHEMA_VERSION = 3;
 const LEGACY_FILE = path.join(__dirname, "..", "..", ".data", "meta.json");
 const IDENTITY_ID_PATTERN = /^id_[a-z0-9]{8,16}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const IDENTITY_FIELDS = ["identities", "defaultIdentityId", "repoBindings"];
+
+// 每次成功写入递增，供上层缓存判断配置是否已变化
+let configRevision = 0;
+
+function getConfigRevision() {
+  return configRevision;
+}
 
 // 数据文件位置：显式注入 > 各平台用户数据目录
 function resolveDataFile() {
@@ -134,9 +141,14 @@ function normalize(data) {
   }
 
   const gitProjects = [];
+  const seenProjects = new Set();
   for (const project of Array.isArray(source.gitProjects) ? source.gitProjects : []) {
     if (typeof project === "string" && project) {
-      gitProjects.push(project);
+      // 子目录与根共用仓库根；只在内存归一，读命令不落盘
+      const normalized = normalizeRepoPath(project);
+      if (seenProjects.has(normalized)) continue;
+      seenProjects.add(normalized);
+      gitProjects.push(normalized);
     } else {
       skipped += 1;
     }
@@ -144,12 +156,20 @@ function normalize(data) {
 
   const identities = [];
   const seenIdentities = new Set();
+  const seenIds = new Set();
   for (const raw of Array.isArray(source.identities) ? source.identities : []) {
     const identity = normalizeIdentity(raw);
     if (!identity) {
       skipped += 1;
       continue;
     }
+
+    // id 是唯一键，重复 id 保留首条并计入跳过
+    if (seenIds.has(identity.id)) {
+      skipped += 1;
+      continue;
+    }
+    seenIds.add(identity.id);
 
     // 有邮箱按邮箱小写去重，无邮箱按姓名去重；重复项不算损坏
     const key = identity.email ? identity.email.toLowerCase() : identity.name;
@@ -189,26 +209,6 @@ function normalize(data) {
   });
 
   return normalized;
-}
-
-// 写入前按真实路径去重，避免软链/相对路径产生重复项目
-function dedupeProjects(projects) {
-  const seen = new Set();
-  const result = [];
-
-  for (const project of projects) {
-    let resolved;
-    try {
-      resolved = fs.realpathSync(project);
-    } catch (error) {
-      resolved = path.resolve(project);
-    }
-    if (seen.has(resolved)) continue;
-    seen.add(resolved);
-    result.push(resolved);
-  }
-
-  return result;
 }
 
 function backupCorrupt(file) {
@@ -309,37 +309,6 @@ function resolveLegacyFile() {
   return process.env.WORK_REPORT_LEGACY_FILE || LEGACY_FILE;
 }
 
-// 旧数据里的路径可能是仓库子目录：realpath 后取仓库根；路径不存在时原样保留
-function toRepoRoot(project) {
-  let resolved;
-  try {
-    resolved = fs.realpathSync(project);
-  } catch (error) {
-    return project;
-  }
-
-  try {
-    const stdout = execFileSync("git", ["rev-parse", "--show-toplevel"], {
-      cwd: resolved,
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "ignore"],
-      windowsHide: true,
-    });
-    const root = stdout.trim();
-    if (root) {
-      try {
-        return fs.realpathSync(root);
-      } catch (error) {
-        return root;
-      }
-    }
-  } catch (error) {
-    // 不是 Git 仓库或 git 不可用，退回归一化后的路径
-  }
-
-  return resolved;
-}
-
 function migrateLegacy(file) {
   const legacy = resolveLegacyFile();
 
@@ -359,14 +328,6 @@ function migrateLegacy(file) {
   }
 
   const normalized = normalize(parsed);
-  const projects = [];
-  const seen = new Set();
-  for (const project of normalized.gitProjects.map(toRepoRoot)) {
-    if (seen.has(project)) continue;
-    seen.add(project);
-    projects.push(project);
-  }
-  normalized.gitProjects = projects;
 
   // 旧文件只读不写不删
   writeJson(file, normalized);
@@ -403,32 +364,24 @@ function createSchemaError(version) {
   return error;
 }
 
-// 顶层 catch 固定把错误码置为 1，这里用一次性的 exit 钩子把拒写修正为 3
-function refuseWrite(version) {
-  process.exitCode = 3;
-  process.once("exit", () => {
-    process.exitCode = 3;
-  });
-  return createSchemaError(version);
-}
-
+// 顶层 catch 读取结构化错误码；更高版本数据文件只读
 async function saveData(data) {
   const file = resolveDataFile();
   const normalized = normalize(data);
 
-  // 更高版本的数据文件只读，避免新版字段被当前版本覆盖
   if (normalized.rawSchemaVersion > SCHEMA_VERSION) {
-    throw refuseWrite(normalized.rawSchemaVersion);
+    throw createSchemaError(normalized.rawSchemaVersion);
   }
 
-  normalized.gitProjects = dedupeProjects(normalized.gitProjects);
   writeJson(file, normalized);
   writeJson(backupFile(file), normalized);
+  configRevision += 1;
 }
 
 exports.SCHEMA_VERSION = SCHEMA_VERSION;
 exports.formatCreatedAt = formatCreatedAt;
 exports.formatDate = formatDate;
+exports.getConfigRevision = getConfigRevision;
 exports.normalize = normalize;
 exports.readData = readData;
 exports.saveData = saveData;

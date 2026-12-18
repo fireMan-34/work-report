@@ -458,6 +458,30 @@ test("镜像：note add 后 meta 与 bak 字节一致", () => {
   }
 });
 
+test("拒写：v4 文件下 git 写命令同样退出码 3", () => {
+  const dir = support.createSandbox();
+  try {
+    const meta = {
+      schemaVersion: 4,
+      gitProjects: ["/repo/demo"],
+      notes: [],
+      identities: [],
+      defaultIdentityId: null,
+      repoBindings: {},
+    };
+    writeJsonFile(defaultMetaFile(dir), meta);
+    const metaBefore = fs.readFileSync(defaultMetaFile(dir));
+
+    const result = support.runCli(dir, ["git", "clear", "--yes"]);
+    assert.strictEqual(result.status, 3, result.stderr);
+    assert.ok(result.stderr.includes("拒绝写入"), result.stderr);
+    assert.ok(fs.readFileSync(defaultMetaFile(dir)).equals(metaBefore), "meta 不应被改写");
+    assert.ok(!fs.existsSync(defaultBackupFile(dir)), "拒写不应创建 bak");
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
 test("拒写：schemaVersion 更高时写命令退出码 3 且不动 meta 与 bak", () => {
   const dir = support.createSandbox();
   try {
@@ -494,5 +518,38 @@ test("拒写：schemaVersion 更高时写命令退出码 3 且不动 meta 与 ba
     assert.ok(read.stdout.includes("新版笔记"), read.stdout);
   } finally {
     support.cleanup(dir);
+  }
+});
+
+test("读取时把 gitProjects 子目录归一到仓库根，仅内存归一", () => {
+  for (const schemaVersion of [2, 3]) {
+    const dir = support.createSandbox();
+    try {
+      support.initGitRepo(dir);
+      const sub = path.join(dir, "packages", "app");
+      const missing = path.join(dir, "missing-project");
+      fs.mkdirSync(sub, { recursive: true });
+      const root = fs.realpathSync(dir);
+
+      support.writeMeta(dir, {
+        schemaVersion,
+        gitProjects: [sub, root, missing],
+        notes: [],
+      });
+      const before = fs.readFileSync(defaultMetaFile(dir));
+
+      const list = support.runCli(dir, ["git", "list"]);
+      assert.strictEqual(list.status, 0, list.stderr);
+      assert.ok(list.stdout.includes(root), list.stdout);
+      assert.ok(!list.stdout.includes(sub), list.stdout);
+      assert.ok(list.stdout.includes(missing), list.stdout);
+      assert.ok(fs.readFileSync(defaultMetaFile(dir)).equals(before), "读命令不应写盘");
+
+      const write = support.runCli(dir, ["note", "add", "归一落盘"]);
+      assert.strictEqual(write.status, 0, write.stderr);
+      assert.deepStrictEqual(support.readMeta(dir).gitProjects, [root, missing]);
+    } finally {
+      support.cleanup(dir);
+    }
   }
 });

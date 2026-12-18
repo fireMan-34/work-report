@@ -1,9 +1,10 @@
 const chalk = require("chalk");
 const path = require("node:path");
 
-const { getRepoName, inspectCandidates, listCommits, resolveIdentity } = require("../../infra/git");
+const { getRepoName, inspectCandidates, listCommits, resolveProjectIdentity } = require("../../infra/git");
 const { formatCreatedAt, readData } = require("../../infra/store");
 const { classifyCommits, summarizeFolded } = require("../../domain/classify");
+const { CODES, emitDiagnostic } = require("../../domain/diagnostics");
 const { PERIOD_USAGE, formatDateKey, resolveRequestedPeriod } = require("../../domain/period");
 const { renderRangeReport, renderReport } = require("../../domain/render");
 const { t } = require("../../i18n");
@@ -126,19 +127,21 @@ function registerReportCommand(program) {
       for (const project of data.gitProjects) {
         const projectPath = path.resolve(project);
         const projectName = await getRepoName(projectPath);
-        const identity = await resolveIdentity(projectPath);
-        if (!identity.ok) {
-          degraded = true;
-          console.error(
-            `⚠️  ${t("report.identityFailed", { path: projectPath, reason: identity.reason })}`,
-          );
+        const identity = await resolveProjectIdentity(projectPath);
+        for (const warning of identity.warnings) {
+          if (warning.code === CODES.IDENTITY_ALL_AUTHORS) {
+            degraded = true;
+          }
+          if (String(warning.code).startsWith("IDENTITY_")) {
+            emitDiagnostic(warning.code, warning.params || {});
+          }
         }
 
         const result = await listCommits({
           projectPath,
           since,
           until,
-          author: identity.ok ? identity.name : undefined,
+          authors: identity.authors,
         });
         if (!result.ok) {
           degraded = true;

@@ -1,6 +1,7 @@
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { execFileSync } = require("node:child_process");
 const { test } = require("node:test");
 
 const support = require("./support");
@@ -155,6 +156,62 @@ test("report 帮助包含区间示例与提交时间说明", () => {
     assert.ok(result.stdout.includes("report week"), result.stdout);
     assert.ok(result.stdout.includes("2026-12-01..2026-12-07"), result.stdout);
     assert.ok(result.stdout.includes("按提交者时间过滤，rebase 会把提交归到新日期"), result.stdout);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("report 对子目录与根的重复追踪只统计一次", () => {
+  const dir = support.createSandbox();
+  try {
+    support.initGitRepo(dir);
+    support.commit(dir, "a.txt", "去重提交");
+    const sub = path.join(dir, "packages", "app");
+    fs.mkdirSync(sub, { recursive: true });
+
+    support.runCli(dir, ["git", "add"]);
+    const meta = support.readMeta(dir);
+    meta.gitProjects.push(sub);
+    support.writeMeta(dir, meta);
+
+    const result = support.runCli(dir, ["report", "--no-clipboard"]);
+    assert.strictEqual(result.status, 0, result.stderr);
+    const occurrences = result.stdout.split("去重提交").length - 1;
+    assert.strictEqual(occurrences, 1, result.stdout);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("report 无身份配置时按全部作者统计并退出码 4", () => {
+  const dir = support.createSandbox();
+  try {
+    support.initGitRepo(dir, { author: "Alice", email: "alice@example.com" });
+    support.commit(dir, "a.txt", "全部作者提交");
+    execFileSync("git", ["config", "--unset", "user.name"], { cwd: dir });
+    execFileSync("git", ["config", "--unset", "user.email"], { cwd: dir });
+
+    support.runCli(dir, ["git", "add"]);
+    const result = support.runCli(dir, ["report", "--no-clipboard"]);
+    assert.strictEqual(result.status, 4, result.stderr);
+    assert.ok(result.stdout.includes("全部作者提交"), result.stdout);
+    assert.ok(result.stderr.includes("IDENTITY_ALL_AUTHORS"), result.stderr);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("report 配置作者名含方括号时仍能匹配提交", () => {
+  const dir = support.createSandbox();
+  try {
+    support.initGitRepo(dir, { author: "Alice [Bot]", email: "alice@example.com" });
+    support.commit(dir, "a.txt", "正则作者提交");
+    execFileSync("git", ["config", "--unset", "user.email"], { cwd: dir });
+
+    support.runCli(dir, ["git", "add"]);
+    const result = support.runCli(dir, ["report", "--no-clipboard"]);
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes("正则作者提交"), result.stdout);
   } finally {
     support.cleanup(dir);
   }

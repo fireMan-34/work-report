@@ -100,6 +100,42 @@ test("normalize 校验 repoBindings：绝对路径、数组归一与悬空 id �
   });
 });
 
+test("normalize 按 id 去重，保留首条并计入跳过", () => {
+  const { value, lines } = captureStderr(() =>
+    store.normalize({
+      identities: [A, { ...B, id: A.id }],
+      defaultIdentityId: A.id,
+      repoBindings: { "/repo/demo": A.id },
+    }),
+  );
+
+  assert.deepStrictEqual(
+    value.identities.map((identity) => identity.id),
+    [A.id],
+  );
+  assert.strictEqual(value.defaultIdentityId, A.id);
+  assert.deepStrictEqual(value.repoBindings, { "/repo/demo": [A.id] });
+  assert.ok(lines.some((line) => line.includes("已跳过 1 条")), lines.join("\n"));
+});
+
+test("normalize 去重后悬空的 default 与 binding id 被剔除", () => {
+  const { value, lines } = captureStderr(() =>
+    store.normalize({
+      identities: [A, { id: D.id, name: "Alice D", email: "ALICE@example.com" }],
+      defaultIdentityId: D.id,
+      repoBindings: { "/repo/demo": [D.id, A.id] },
+    }),
+  );
+
+  assert.deepStrictEqual(
+    value.identities.map((identity) => identity.id),
+    [A.id],
+  );
+  assert.strictEqual(value.defaultIdentityId, null);
+  assert.deepStrictEqual(value.repoBindings, { "/repo/demo": [A.id] });
+  assert.ok(lines.some((line) => line.includes("默认身份不存在")), lines.join("\n"));
+});
+
 test("normalize 对已归一数据幂等", () => {
   const source = {
     schemaVersion: 2,
