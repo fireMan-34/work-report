@@ -156,6 +156,7 @@ work-report report --since 2026-12-01 --until 2026-12-07
 | `--show-noise` | 连同被折叠的空提交/冗余合并/重复提交/自动快照一起输出 |
 | `--no-classify` | 关闭噪音识别，回退为原始提交列表 |
 | `--view <plain\|im\|weekly>` | 输出视图，默认 `plain`；与区间参数互不影响 |
+| `--json` | 输出 `schemaVersion: 1` 的 JSON；隐含 `--stdout` 与 `--no-clipboard`，不能与 `--view` 同用 |
 
 无数据时不生成报告、不碰剪贴板，只输出提示与下一步命令；退出码仍为 0（若同时存在降级则为 4）。
 
@@ -175,6 +176,30 @@ work-report report week --view weekly --stdout --no-clipboard
 ```
 
 `--view` 仅接受 `plain` / `im` / `weekly`；其他值在 stderr 提示「不支持的视图」，退出码为 2，stdout 为空。
+
+#### JSON 输出（`--json`）
+
+`--json` 输出 `schemaVersion: 1` 的机器可读对象；stdout 只有 JSON，警告文本走 stderr：
+
+| 字段 | 说明 |
+| --- | --- |
+| `period` | `kind` / `startDate` / `endDate` / `days`；`endDate: null` 表示不限制日期上界（默认日报） |
+| `identity` | 身份配置快照：`defaultIdentityId` / `identities` / `repoBindings` |
+| `projects[]` | 项目 `path` / `name`，以及实际生效身份 `identity`（`source` / `ids` / `authors` / `exact`） |
+| `days[]` | 按日期升序的 `date` 与 `items`；笔记带 `content`，提交带 `hash` / `project` / `subject` / `tag` / `noise` |
+| `stats` | `dayCount` / `noteCount` / `commitCount` / `noiseCount` / `noiseByKind`；`commitCount` 含噪音条目 |
+| `warnings[]` | 稳定警告码与参数，如 `CLASSIFY_SKIPPED`、`PROJECT_SKIPPED`、`IDENTITY_*` |
+| `degraded` | 是否发生降级；分类探测失败时为 `true`，退出码 4 |
+
+- 噪音条目始终出现在 `days[].items`，用 `noise` 标识（正常条目为 `null`）；`--show-noise` 只影响文本视图，不改变 JSON。
+- JSON 下无数据也输出完整对象，不进入文本空态。
+- `--json` 隐含 `--stdout` 与 `--no-clipboard`；与 `--view` 互斥，同时出现时 stderr 报错、退出码 2、stdout 为空。
+- JSON 不含本地化文案，中英文 locale 下逐字节相同；不包含 `generatedAt`。
+
+```bash
+work-report report --json
+work-report report week --json
+```
 
 #### 统计口径
 
@@ -244,7 +269,7 @@ work-report report --lang zh-CN              # 覆盖环境变量
 | 1 | 未预期异常（入口统一打印 `❌`）；Commander 自身的未知命令、缺少必填参数、未知选项 |
 | 2 | 用法错误：非法或不存在的日期、结束早于起始、位置参数与 `--since/--until` 同用、无效动作、`note add` 缺内容、`note remove` 序号越界、`git add` 不在 Git 项目、非交互环境 `git clear` 未加 `--yes`、非法 `--lang`、`identity add` 名称/邮箱/重复校验失败、`identity use/bind` 身份不存在、非 TTY 环境直接执行 `identity` 或 `identity bind` |
 | 3 | 数据层错误：数据文件损坏（备份成功或失败均返回 3）；数据文件 `schemaVersion` 高于当前支持版本时拒绝写入，`meta.json` 与 `meta.bak.json` 均不改动 |
-| 4 | 降级：追踪项目路径不存在或不是 Git 仓库、无法解析项目 `user.name`、剪贴板写入失败；已生成的报告仍会输出 |
+| 4 | 降级：追踪项目路径不存在或不是 Git 仓库、无法解析项目 `user.name`、分类探测失败、剪贴板写入失败；已生成的报告仍会输出 |
 | 130 | 身份交互流程被 Ctrl+C 中断 |
 
 ## 数据存储
