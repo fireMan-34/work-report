@@ -51,7 +51,6 @@ function classifyCommits(commits, { details = new Map(), snapshotRules = DEFAULT
   const known = new Set(list.map((commit) => commit.hash));
   const folded = new Map();
   const labels = new Map();
-  const tags = new Map();
 
   for (const commit of list) {
     const detail = details.get(commit.hash) || {};
@@ -73,7 +72,6 @@ function classifyCommits(commits, { details = new Map(), snapshotRules = DEFAULT
       } else {
         const hasCombined = (detail.combinedFiles || []).length > 0;
         labels.set(commit.hash, hasCombined ? t("classify.mergeConflict") : t("classify.merge"));
-        tags.set(commit.hash, hasCombined ? "merge-conflict" : "merge");
       }
     }
   }
@@ -102,7 +100,7 @@ function classifyCommits(commits, { details = new Map(), snapshotRules = DEFAULT
     if (info) {
       noise.push({ commit, kind: info.kind, label: info.label });
     } else {
-      kept.push({ commit, label: labels.get(commit.hash) || "", tag: tags.get(commit.hash) || "" });
+      kept.push({ commit, label: labels.get(commit.hash) || "" });
     }
   }
 
