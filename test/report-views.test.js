@@ -8,9 +8,46 @@ const {
   toDailyReportInput,
   toRangeReportInput,
 } = require("../src/domain/views/plain");
+const { weeklySummary } = require("../src/domain/views/labels");
+const { getLocale, setLocale } = require("../src/i18n");
 const support = require("./support");
 
 const RANGE = "2026-12-15..2026-12-17";
+
+test("weekly 摘要英文处理 0/1/2 单复数，中文逐字节不变", () => {
+  const previous = getLocale();
+  try {
+    setLocale("zh-CN");
+    assert.strictEqual(
+      weeklySummary({ days: 0, notes: 0, commits: 0 }),
+      "共 0 天有记录：0 条笔记，0 条提交",
+    );
+    assert.strictEqual(
+      weeklySummary({ days: 1, notes: 1, commits: 1 }),
+      "共 1 天有记录：1 条笔记，1 条提交",
+    );
+    assert.strictEqual(
+      weeklySummary({ days: 2, notes: 2, commits: 3 }),
+      "共 2 天有记录：2 条笔记，3 条提交",
+    );
+
+    setLocale("en");
+    assert.strictEqual(
+      weeklySummary({ days: 0, notes: 0, commits: 0 }),
+      "0 days with records: 0 notes, 0 commits",
+    );
+    assert.strictEqual(
+      weeklySummary({ days: 1, notes: 1, commits: 1 }),
+      "1 day with records: 1 note, 1 commit",
+    );
+    assert.strictEqual(
+      weeklySummary({ days: 2, notes: 2, commits: 3 }),
+      "2 days with records: 2 notes, 3 commits",
+    );
+  } finally {
+    setLocale(previous);
+  }
+});
 
 function modelOf({ period, days, foldedByKind = [], degraded = false }) {
   const noteCount = days.reduce((sum, day) => sum + day.notes.length, 0);

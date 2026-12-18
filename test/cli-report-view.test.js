@@ -265,7 +265,7 @@ test("--lang en 下 im 与 weekly 文案完整", () => {
     assert.strictEqual(
       weekly.stdout,
       "2026-12-16 Daily Report\r\n" +
-        "1 day(s) with records: 2 note(s), 2 commit(s)\r\n" +
+        "1 day with records: 2 notes, 2 commits\r\n" +
         "12-16 Wed\r\n" +
         "1. note-a\r\n" +
         "2. note-b\r\n" +

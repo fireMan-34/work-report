@@ -38,7 +38,14 @@ function imRangeTitle(startKey, endKey) {
 }
 
 function weeklySummary({ days, notes, commits }) {
-  return t("report.weekly.summary", { days, notes, commits });
+  return t("report.weekly.summary", {
+    days,
+    notes,
+    commits,
+    daysUnit: t("report.weekly.daysUnit", { count: days }),
+    notesUnit: t("report.weekly.notesUnit", { count: notes }),
+    commitsUnit: t("report.weekly.commitsUnit", { count: commits }),
+  });
 }
 
 // 1=周一 … 7=周日，用 UTC 计算避免本地时区把日期挤到前一天
