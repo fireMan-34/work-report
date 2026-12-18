@@ -6,6 +6,7 @@ const { formatCreatedAt, readData } = require("../../infra/store");
 const { classifyCommits } = require("../../domain/classify");
 const { CODES, emitDiagnostic } = require("../../domain/diagnostics");
 const { PERIOD_USAGE, resolveRequestedPeriod } = require("../../domain/period");
+const { buildReportJson } = require("../../domain/report-json");
 const { buildReportModel } = require("../../domain/report-model");
 const {
   DEFAULT_VIEW,
@@ -37,18 +38,32 @@ async function copyToClipboard(text) {
 }
 
 // 分类失败或候选超限时一律退回原始列表，保证不因识别问题丢数据
-async function shortlistCommits(projectPath, commits, options, folded) {
+async function shortlistCommits(
+  projectPath,
+  commits,
+  options,
+  folded,
+  includeNoise = false,
+  warnings = [],
+) {
   if (options.classify === false) {
-    return commits.map((commit) => ({ commit, tag: "", noiseKind: null }));
+    return {
+      items: commits.map((commit) => ({ commit, tag: "", noiseKind: null })),
+      failed: false,
+    };
   }
 
   const inspection = await inspectCandidates({ projectPath, commits });
   if (!inspection.ok || inspection.skipped) {
+    warnings.push({ code: CODES.CLASSIFY_SKIPPED, params: { path: projectPath } });
     const prefix = inspection.ok ? "ℹ️ " : "⚠️ ";
     console.error(
       `${prefix} ${t("report.classifySkipped", { path: projectPath, reason: inspection.reason })}`,
     );
-    return commits.map((commit) => ({ commit, tag: "", noiseKind: null }));
+    return {
+      items: commits.map((commit) => ({ commit, tag: "", noiseKind: null })),
+      failed: !inspection.ok,
+    };
   }
 
   const classified = classifyCommits(commits, { details: inspection.details });
@@ -63,12 +78,15 @@ async function shortlistCommits(projectPath, commits, options, folded) {
   }
   const keptHashes = new Set(classified.kept.map((item) => item.commit.hash));
 
-  return commits
-    .filter((commit) => options.showNoise || keptHashes.has(commit.hash))
-    .map((commit) => ({
-      commit,
-      ...(infoByHash.get(commit.hash) || { tag: "", noiseKind: null }),
-    }));
+  return {
+    items: commits
+      .filter((commit) => includeNoise || options.showNoise || keptHashes.has(commit.hash))
+      .map((commit) => ({
+        commit,
+        ...(infoByHash.get(commit.hash) || { tag: "", noiseKind: null }),
+      })),
+    failed: false,
+  };
 }
 
 function registerReportCommand(program) {
@@ -83,9 +101,16 @@ function registerReportCommand(program) {
     .option("--show-noise", t("report.option.showNoise"))
     .option("--no-classify", t("report.option.noClassify"))
     .option("--view <name>", t("report.option.view"), DEFAULT_VIEW)
+    .option("--json", t("report.option.json"))
     .addHelpText("after", t("report.helpExamples"));
 
   withLangOption(command).action(async (period, options) => {
+      if (options.json && command.getOptionValueSource("view") === "cli") {
+        console.error(t("report.error.jsonViewConflict"));
+        process.exitCode = 2;
+        return;
+      }
+
       if (!isSupportedView(options.view)) {
         console.error(t("report.error.invalidView", { value: options.view }));
         process.exitCode = 2;
@@ -128,14 +153,27 @@ function registerReportCommand(program) {
         const projectName = await getRepoName(projectPath);
         const identity = await resolveProjectIdentity(projectPath);
         for (const warning of identity.warnings) {
-          if (warning.code === CODES.IDENTITY_ALL_AUTHORS) {
+          const code = warning.code;
+          if (code === CODES.IDENTITY_ALL_AUTHORS) {
             degraded = true;
           }
-          if (String(warning.code).startsWith("IDENTITY_")) {
-            emitDiagnostic(warning.code, warning.params || {});
-            warnings.push({ code: warning.code, params: warning.params || {} });
+          if (options.json || String(code).startsWith("IDENTITY_")) {
+            emitDiagnostic(code, warning.params || {});
           }
+          warnings.push({ code, params: warning.params || {} });
         }
+
+        const projectEntry = {
+          path: projectPath,
+          name: projectName,
+          identity: {
+            source: identity.source,
+            ids: identity.ids,
+            authors: identity.authors,
+            exact: identity.exact,
+          },
+          commits: [],
+        };
 
         const result = await listCommits({
           projectPath,
@@ -146,6 +184,7 @@ function registerReportCommand(program) {
         if (!result.ok) {
           degraded = true;
           warnings.push({ code: CODES.PROJECT_SKIPPED, params: { path: projectPath } });
+          projects.push(projectEntry);
           console.error(
             `⚠️  ${t("report.projectSkipped", { path: projectPath, reason: result.reason })}`,
           );
@@ -154,11 +193,21 @@ function registerReportCommand(program) {
 
         // git log 默认新提交在前，日报按时间正序输出
         const commits = result.commits.slice().reverse();
-        const collected = [];
-        for (const item of await shortlistCommits(projectPath, commits, options, folded)) {
+        const shortlist = await shortlistCommits(
+          projectPath,
+          commits,
+          options,
+          folded,
+          options.json,
+          warnings,
+        );
+        if (shortlist.failed) {
+          degraded = true;
+        }
+        for (const item of shortlist.items) {
           const committedAt = new Date(item.commit.committerDate);
           if (Number.isNaN(committedAt.getTime())) continue;
-          collected.push({
+          projectEntry.commits.push({
             hash: item.commit.hash,
             subject: item.commit.subject,
             committerDate: item.commit.committerDate,
@@ -166,7 +215,7 @@ function registerReportCommand(program) {
             noiseKind: item.noiseKind,
           });
         }
-        projects.push({ name: projectName, commits: collected });
+        projects.push(projectEntry);
       }
 
       const model = buildReportModel({
@@ -187,9 +236,11 @@ function registerReportCommand(program) {
 
       const hasContent = model.stats.noteCount > 0 || model.stats.commitCount > 0;
 
-      // 折叠计数只在默认折叠时提示；--stdout 走 stderr，保持管道输出纯净
+      // 折叠计数只在默认折叠的文本视图提示；--json 与 --stdout 保持输出纯净
       const foldedHint =
-        !options.showNoise && model.stats.foldedCount > 0 ? buildFoldedHint(model) : "";
+        !options.json && !options.showNoise && model.stats.foldedCount > 0
+          ? buildFoldedHint(model)
+          : "";
       const printFoldedHint = () => {
         if (!foldedHint) return;
         if (options.stdout) {
@@ -199,8 +250,8 @@ function registerReportCommand(program) {
         }
       };
 
-      // 空数据不生成日报、不碰剪贴板，直接给出下一步
-      if (!hasContent) {
+      // 空数据不生成日报、不碰剪贴板，直接给出下一步；JSON 始终输出完整对象
+      if (!options.json && !hasContent) {
         const label = isDefault
           ? t("report.emptyToday")
           : t("report.emptyRange", {
@@ -218,30 +269,35 @@ function registerReportCommand(program) {
         return;
       }
 
-      const report = renderView(options.view, {
-        model,
-        title: range.title,
-        isDefault,
-      });
-
-      if (options.stdout) {
-        process.stdout.write(report);
+      if (options.json) {
+        const payload = buildReportJson({ model, data, projects });
+        process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
       } else {
-        console.log(chalk.blue("\n" + "=".repeat(40)));
-        console.log(report);
-        console.log(chalk.blue("=".repeat(40)));
-      }
-      printFoldedHint();
+        const report = renderView(options.view, {
+          model,
+          title: range.title,
+          isDefault,
+        });
 
-      // 复制到剪贴板：只有真实写入成功才提示
-      if (options.clipboard && !options.stdout) {
-        try {
-          await copyToClipboard(report);
-          console.log(chalk.green(`\n${t("report.copied")}`));
-        } catch (error) {
-          degraded = true;
-          console.error(`⚠️  ${t("report.error.copyFailed", { message: (error && error.message) || error })}`);
-          console.error(t("report.error.copyFailedHint"));
+        if (options.stdout) {
+          process.stdout.write(report);
+        } else {
+          console.log(chalk.blue("\n" + "=".repeat(40)));
+          console.log(report);
+          console.log(chalk.blue("=".repeat(40)));
+        }
+        printFoldedHint();
+
+        // 复制到剪贴板：只有真实写入成功才提示
+        if (options.clipboard && !options.stdout) {
+          try {
+            await copyToClipboard(report);
+            console.log(chalk.green(`\n${t("report.copied")}`));
+          } catch (error) {
+            degraded = true;
+            console.error(`⚠️  ${t("report.error.copyFailed", { message: (error && error.message) || error })}`);
+            console.error(t("report.error.copyFailedHint"));
+          }
         }
       }
 

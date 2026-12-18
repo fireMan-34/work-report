@@ -102,6 +102,7 @@ module.exports = {
   "report.option.showNoise": "Include folded noise (empty commits / redundant merges / duplicates / snapshots)",
   "report.option.noClassify": "Disable noise detection and list raw commits",
   "report.option.view": "Output view: plain / im / weekly (default: plain)",
+  "report.option.json": "Output schemaVersion 1 JSON (implies --stdout and --no-clipboard; cannot be combined with --view)",
   "report.helpExamples":
     "\nExamples:\n" +
     "  $ work-report report                          Today's report (default)\n" +
@@ -137,6 +138,7 @@ module.exports = {
     "Retry, or use work-report report --no-clipboard and copy the terminal output",
   "report.error.unsupportedPeriod": "Supported periods: {usage}",
   "report.error.invalidView": "❌ Unsupported view: {value} (choose from: plain / im / weekly)",
+  "report.error.jsonViewConflict": "❌ --json cannot be combined with --view",
   "report.im.title.day": "{date} Daily Report",
   "report.im.title.range": "{start} ~ {end} Work Log",
   "report.weekly.summary": "{days} day(s) with records: {notes} note(s), {commits} commit(s)",

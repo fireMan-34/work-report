@@ -80,6 +80,7 @@ function buildReportModel(facts = {}) {
         order,
         date: parsed.key,
         at: parsed.at,
+        hash: commit.hash,
         project: name,
         subject: commit.subject,
         title,
