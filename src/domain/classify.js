@@ -10,7 +10,12 @@ const DEFAULT_SNAPSHOT_RULES = {
   subjects: ["feat: update workspace"],
 };
 
-const NOISE_KIND_KEYS = {
+const TAG_KEYS = {
+  merge: "classify.merge",
+  "merge-conflict": "classify.mergeConflict",
+};
+
+const NOISE_KEYS = {
   empty: "classify.noise.empty",
   "redundant-merge": "classify.noise.redundantMerge",
   duplicate: "classify.noise.duplicate",
@@ -18,7 +23,8 @@ const NOISE_KIND_KEYS = {
 };
 
 function noiseLabel(kind) {
-  return t(NOISE_KIND_KEYS[kind]);
+  const key = NOISE_KEYS[kind];
+  return key ? t(key) : "";
 }
 
 function matchesSnapshot(commit, rules) {
@@ -72,8 +78,9 @@ function classifyCommits(commits, { details = new Map(), snapshotRules = DEFAULT
         });
       } else {
         const hasCombined = (detail.combinedFiles || []).length > 0;
-        labels.set(commit.hash, hasCombined ? t("classify.mergeConflict") : t("classify.merge"));
-        tags.set(commit.hash, hasCombined ? "merge-conflict" : "merge");
+        const tag = hasCombined ? "merge-conflict" : "merge";
+        labels.set(commit.hash, t(TAG_KEYS[tag]));
+        tags.set(commit.hash, tag);
       }
     }
   }
@@ -121,5 +128,7 @@ function summarizeFolded(folded) {
 }
 
 exports.DEFAULT_SNAPSHOT_RULES = DEFAULT_SNAPSHOT_RULES;
+exports.NOISE_KEYS = NOISE_KEYS;
+exports.TAG_KEYS = TAG_KEYS;
 exports.classifyCommits = classifyCommits;
 exports.summarizeFolded = summarizeFolded;

@@ -4,11 +4,35 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { test } = require("node:test");
 
-const { classifyCommits, summarizeFolded } = require("../src/domain/classify");
+const {
+  NOISE_KEYS,
+  TAG_KEYS,
+  classifyCommits,
+  summarizeFolded,
+} = require("../src/domain/classify");
 const { CLASSIFY_CANDIDATE_LIMIT, inspectCandidates } = require("../src/infra/git");
+const { getLocale, setLocale, t } = require("../src/i18n");
+const viewLabels = require("../src/domain/views/labels");
 const support = require("./support");
 
 const RANGE = "2026-12-15..2026-12-20";
+
+test("tag/noise 映射由 classify 统一提供并被视图复用", () => {
+  const previous = getLocale();
+  try {
+    for (const locale of ["zh-CN", "en"]) {
+      setLocale(locale);
+      for (const [tag, key] of Object.entries(TAG_KEYS)) {
+        assert.strictEqual(viewLabels.tagLabel(tag), t(key));
+      }
+      for (const [kind, key] of Object.entries(NOISE_KEYS)) {
+        assert.strictEqual(viewLabels.noiseLabel(kind), t(key));
+      }
+    }
+  } finally {
+    setLocale(previous);
+  }
+});
 
 function git(dir, args, env = {}) {
   return execFileSync("git", args, {

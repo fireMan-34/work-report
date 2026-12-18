@@ -1,17 +1,6 @@
 // 视图层唯一的 t() 出口：模型只存 tag / kind 编码，文案在这里解析
+const { NOISE_KEYS, TAG_KEYS } = require("../classify");
 const { t } = require("../../i18n");
-
-const TAG_KEYS = {
-  merge: "classify.merge",
-  "merge-conflict": "classify.mergeConflict",
-};
-
-const NOISE_KEYS = {
-  empty: "classify.noise.empty",
-  "redundant-merge": "classify.noise.redundantMerge",
-  duplicate: "classify.noise.duplicate",
-  snapshot: "classify.noise.snapshot",
-};
 
 function tagLabel(tag) {
   const key = TAG_KEYS[tag];
