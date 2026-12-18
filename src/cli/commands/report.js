@@ -6,13 +6,13 @@ const { formatCreatedAt, readData } = require("../../infra/store");
 const { classifyCommits } = require("../../domain/classify");
 const { CODES, emitDiagnostic } = require("../../domain/diagnostics");
 const { PERIOD_USAGE, resolveRequestedPeriod } = require("../../domain/period");
-const { renderRangeReport, renderReport } = require("../../domain/render");
 const { buildReportModel } = require("../../domain/report-model");
 const {
+  DEFAULT_VIEW,
   buildFoldedHint,
-  toDailyReportInput,
-  toRangeReportInput,
-} = require("../../domain/views/plain");
+  isSupportedView,
+  renderView,
+} = require("../../domain/views");
 const { t } = require("../../i18n");
 const { withLangOption } = require("../lang");
 
@@ -82,9 +82,16 @@ function registerReportCommand(program) {
     .option("--stdout", t("report.option.stdout"))
     .option("--show-noise", t("report.option.showNoise"))
     .option("--no-classify", t("report.option.noClassify"))
+    .option("--view <name>", t("report.option.view"), DEFAULT_VIEW)
     .addHelpText("after", t("report.helpExamples"));
 
   withLangOption(command).action(async (period, options) => {
+      if (!isSupportedView(options.view)) {
+        console.error(t("report.error.invalidView", { value: options.view }));
+        process.exitCode = 2;
+        return;
+      }
+
       let range;
       try {
         range = resolveRequestedPeriod(period, {
@@ -106,7 +113,11 @@ function registerReportCommand(program) {
         ? undefined
         : formatCreatedAt(new Date(range.endExclusive.getTime() - 1));
 
-      const notes = data.notes.map((note) => ({ date: note.date, content: note.content }));
+      const notes = data.notes.map((note) => ({
+        date: note.date,
+        content: note.content,
+        createdAt: note.createdAt,
+      }));
       const projects = [];
       const folded = [];
       const warnings = [];
@@ -207,9 +218,11 @@ function registerReportCommand(program) {
         return;
       }
 
-      const report = isDefault
-        ? renderReport(toDailyReportInput(model))
-        : renderRangeReport(toRangeReportInput(model, range.title));
+      const report = renderView(options.view, {
+        model,
+        title: range.title,
+        isDefault,
+      });
 
       if (options.stdout) {
         process.stdout.write(report);

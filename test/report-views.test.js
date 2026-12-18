@@ -332,7 +332,7 @@ test("默认 report 保留明天的提交，指定今天时不包含", () => {
   }
 });
 
-test("report week 输出不变，--view plain 仍未注册", () => {
+test("report week 输出不变，--view 非法值退出 2", () => {
   const dir = prepareDaily();
   try {
     const week = resolvePeriod("week");
@@ -345,10 +345,10 @@ test("report week 输出不变，--view plain 仍未注册", () => {
     assert.strictEqual(result.stdout, expected);
     assert.strictEqual(result.stderr, "");
 
-    const unsupported = support.runCli(dir, ["report", "week", "--view", "plain"]);
-    assert.strictEqual(unsupported.status, 1);
+    const unsupported = support.runCli(dir, ["report", "week", "--view", "bogus"]);
+    assert.strictEqual(unsupported.status, 2);
     assert.strictEqual(unsupported.stdout, "");
-    assert.ok(unsupported.stderr.includes("unknown option '--view'"), unsupported.stderr);
+    assert.ok(unsupported.stderr.includes("不支持的视图"), unsupported.stderr);
   } finally {
     support.cleanup(dir);
   }

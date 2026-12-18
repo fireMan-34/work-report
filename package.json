@@ -9,7 +9,7 @@
   "scripts": {
     "work-report": "node ./index.js",
     "postinstall": "node ./postinstall.js",
-    "test": "node --test test/cli-git.test.js test/cli-identity.test.js test/cli-identity-flow.test.js test/cli-note.test.js test/cli-report.test.js test/cli-i18n.test.js test/classify.test.js test/period.test.js test/store.test.js test/identity-store.test.js test/identity-resolve.test.js test/util-git.test.js test/i18n.test.js test/report-model.test.js test/report-views.test.js"
+    "test": "node --test test/cli-git.test.js test/cli-identity.test.js test/cli-identity-flow.test.js test/cli-note.test.js test/cli-report.test.js test/cli-i18n.test.js test/classify.test.js test/period.test.js test/store.test.js test/identity-store.test.js test/identity-resolve.test.js test/util-git.test.js test/i18n.test.js test/report-model.test.js test/report-views.test.js test/cli-report-view.test.js"
   },
   "author": "fireMan-34",
   "repository": {

@@ -34,7 +34,37 @@ function foldedHint(count, summary) {
   return t("report.foldedHint", { count, summary });
 }
 
+function commitSuffix(commit) {
+  if (commit.tag) return `（${tagLabel(commit.tag)}）`;
+  if (commit.noiseKind) return `（${noiseLabel(commit.noiseKind)}）`;
+  return "";
+}
+
+function imDayTitle(dateKey) {
+  return t("report.im.title.day", { date: dateKey.slice(5) });
+}
+
+function imRangeTitle(startKey, endKey) {
+  return t("report.im.title.range", { start: startKey.slice(5), end: endKey.slice(5) });
+}
+
+function weeklySummary({ days, notes, commits }) {
+  return t("report.weekly.summary", { days, notes, commits });
+}
+
+// 1=周一 … 7=周日，用 UTC 计算避免本地时区把日期挤到前一天
+function weekdayLabel(dateKey) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return t(`report.weekday.${weekday === 0 ? 7 : weekday}`);
+}
+
+exports.commitSuffix = commitSuffix;
 exports.foldedHint = foldedHint;
 exports.foldedSummary = foldedSummary;
+exports.imDayTitle = imDayTitle;
+exports.imRangeTitle = imRangeTitle;
 exports.noiseLabel = noiseLabel;
 exports.tagLabel = tagLabel;
+exports.weekdayLabel = weekdayLabel;
+exports.weeklySummary = weeklySummary;

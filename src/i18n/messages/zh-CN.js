@@ -97,6 +97,7 @@ module.exports = {
   "report.option.stdout": "只输出纯文本日报，不复制、不加分隔线",
   "report.option.showNoise": "展示被折叠的噪音项（空提交/冗余合并/重复/自动快照）",
   "report.option.noClassify": "关闭噪音识别，回退为原始提交列表",
+  "report.option.view": "输出视图：plain / im / weekly（默认 plain）",
   "report.helpExamples":
     "\n示例：\n" +
     "  $ work-report report                          今日日报（默认）\n" +
@@ -129,6 +130,17 @@ module.exports = {
   "report.error.copyFailedHint":
     "可重试，或用 work-report report --no-clipboard 直接复制终端输出",
   "report.error.unsupportedPeriod": "支持的区间：{usage}",
+  "report.error.invalidView": "❌ 不支持的视图：{value}（可选：plain / im / weekly）",
+  "report.im.title.day": "{date} 工作日报",
+  "report.im.title.range": "{start} ~ {end} 工作记录",
+  "report.weekly.summary": "共 {days} 天有记录：{notes} 条笔记，{commits} 条提交",
+  "report.weekday.1": "周一",
+  "report.weekday.2": "周二",
+  "report.weekday.3": "周三",
+  "report.weekday.4": "周四",
+  "report.weekday.5": "周五",
+  "report.weekday.6": "周六",
+  "report.weekday.7": "周日",
 
   "period.error.invalidDate": "无效日期：{value}（应为 YYYY-MM-DD）",
   "period.error.dateNotExist": "无效日期：{value}（该日期不存在）",

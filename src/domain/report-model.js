@@ -8,9 +8,15 @@ function isWithin(date, period, upperBound) {
 }
 
 // 无法解析的提交时间保持旧行为：直接跳过
-function commitDateKey(value) {
+function parseCommitDate(value) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : formatDateKey(date);
+  if (Number.isNaN(date.getTime())) return null;
+  return { key: formatDateKey(date), at: date.getTime() };
+}
+
+function noteTime(value) {
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? 0 : time;
 }
 
 function compareDate(a, b) {
@@ -30,6 +36,8 @@ function buildReportModel(facts = {}) {
 
   let order = 0;
   const dayMap = new Map();
+  // 文本视图用的扁平时间线，保持采集顺序，at 为毫秒时间戳
+  const events = [];
 
   function dayOf(date) {
     if (!dayMap.has(date)) {
@@ -43,6 +51,13 @@ function buildReportModel(facts = {}) {
     if (!note || !note.date || !isWithin(note.date, period, notesEnd)) continue;
     order += 1;
     dayOf(note.date).notes.push({ order, content: note.content });
+    events.push({
+      kind: "note",
+      order,
+      date: note.date,
+      at: noteTime(note.createdAt),
+      content: note.content,
+    });
   }
 
   for (const project of projects) {
@@ -50,12 +65,24 @@ function buildReportModel(facts = {}) {
     const commits = Array.isArray(project && project.commits) ? project.commits : [];
     for (const commit of commits) {
       if (!commit) continue;
-      const date = commitDateKey(commit.committerDate);
-      if (!date || !isWithin(date, period, period.endDate)) continue;
+      const parsed = parseCommitDate(commit.committerDate);
+      if (!parsed || !isWithin(parsed.key, period, period.endDate)) continue;
       order += 1;
-      dayOf(date).commits.push({
+      const title = `${name}：${commit.subject}`;
+      dayOf(parsed.key).commits.push({
         order,
-        title: `${name}：${commit.subject}`,
+        title,
+        tag: commit.tag || "",
+        noiseKind: commit.noiseKind || null,
+      });
+      events.push({
+        kind: "commit",
+        order,
+        date: parsed.key,
+        at: parsed.at,
+        project: name,
+        subject: commit.subject,
+        title,
         tag: commit.tag || "",
         noiseKind: commit.noiseKind || null,
       });
@@ -87,6 +114,7 @@ function buildReportModel(facts = {}) {
       days: period.days,
     },
     days,
+    events,
     stats: {
       noteCount,
       commitCount,
