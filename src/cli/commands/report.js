@@ -3,10 +3,16 @@ const path = require("node:path");
 
 const { getRepoName, inspectCandidates, listCommits, resolveProjectIdentity } = require("../../infra/git");
 const { formatCreatedAt, readData } = require("../../infra/store");
-const { classifyCommits, summarizeFolded } = require("../../domain/classify");
+const { classifyCommits } = require("../../domain/classify");
 const { CODES, emitDiagnostic } = require("../../domain/diagnostics");
-const { PERIOD_USAGE, formatDateKey, resolveRequestedPeriod } = require("../../domain/period");
+const { PERIOD_USAGE, resolveRequestedPeriod } = require("../../domain/period");
 const { renderRangeReport, renderReport } = require("../../domain/render");
+const { buildReportModel } = require("../../domain/report-model");
+const {
+  buildFoldedHint,
+  toDailyReportInput,
+  toRangeReportInput,
+} = require("../../domain/views/plain");
 const { t } = require("../../i18n");
 const { withLangOption } = require("../lang");
 
@@ -30,30 +36,10 @@ async function copyToClipboard(text) {
   }
 }
 
-function pushTo(map, key, value) {
-  if (!map.has(key)) {
-    map.set(key, []);
-  }
-  map.get(key).push(value);
-}
-
-// 区间标题只在非默认日报时输出，默认日报保持 2.0.0 的纯正文
-function buildGroups(range, notesByDate, worksByDate) {
-  const dates = new Set([...notesByDate.keys(), ...worksByDate.keys()]);
-  return [...dates]
-    .filter((date) => date >= range.startDate && date <= range.endDate)
-    .sort()
-    .map((date) => ({
-      date,
-      notes: notesByDate.get(date) || [],
-      works: worksByDate.get(date) || [],
-    }));
-}
-
 // 分类失败或候选超限时一律退回原始列表，保证不因识别问题丢数据
 async function shortlistCommits(projectPath, commits, options, folded) {
   if (options.classify === false) {
-    return commits.map((commit) => ({ commit, label: "" }));
+    return commits.map((commit) => ({ commit, tag: "", noiseKind: null }));
   }
 
   const inspection = await inspectCandidates({ projectPath, commits });
@@ -62,20 +48,27 @@ async function shortlistCommits(projectPath, commits, options, folded) {
     console.error(
       `${prefix} ${t("report.classifySkipped", { path: projectPath, reason: inspection.reason })}`,
     );
-    return commits.map((commit) => ({ commit, label: "" }));
+    return commits.map((commit) => ({ commit, tag: "", noiseKind: null }));
   }
 
   const classified = classifyCommits(commits, { details: inspection.details });
   folded.push(...classified.folded);
 
-  const labelByHash = new Map(
-    [...classified.kept, ...classified.folded].map((item) => [item.commit.hash, item.label]),
-  );
+  const infoByHash = new Map();
+  for (const item of classified.kept) {
+    infoByHash.set(item.commit.hash, { tag: item.tag || "", noiseKind: null });
+  }
+  for (const item of classified.folded) {
+    infoByHash.set(item.commit.hash, { tag: "", noiseKind: item.kind });
+  }
   const keptHashes = new Set(classified.kept.map((item) => item.commit.hash));
 
   return commits
     .filter((commit) => options.showNoise || keptHashes.has(commit.hash))
-    .map((commit) => ({ commit, label: labelByHash.get(commit.hash) || "" }));
+    .map((commit) => ({
+      commit,
+      ...(infoByHash.get(commit.hash) || { tag: "", noiseKind: null }),
+    }));
 }
 
 function registerReportCommand(program) {
@@ -113,15 +106,10 @@ function registerReportCommand(program) {
         ? undefined
         : formatCreatedAt(new Date(range.endExclusive.getTime() - 1));
 
-      const notesByDate = new Map();
-      for (const note of data.notes) {
-        if (note.date < range.startDate || note.date > range.endDate) continue;
-        pushTo(notesByDate, note.date, note);
-      }
-
-      const worksByDate = new Map();
-      const works = [];
+      const notes = data.notes.map((note) => ({ date: note.date, content: note.content }));
+      const projects = [];
       const folded = [];
+      const warnings = [];
       let degraded = false;
 
       for (const project of data.gitProjects) {
@@ -134,6 +122,7 @@ function registerReportCommand(program) {
           }
           if (String(warning.code).startsWith("IDENTITY_")) {
             emitDiagnostic(warning.code, warning.params || {});
+            warnings.push({ code: warning.code, params: warning.params || {} });
           }
         }
 
@@ -145,6 +134,7 @@ function registerReportCommand(program) {
         });
         if (!result.ok) {
           degraded = true;
+          warnings.push({ code: CODES.PROJECT_SKIPPED, params: { path: projectPath } });
           console.error(
             `⚠️  ${t("report.projectSkipped", { path: projectPath, reason: result.reason })}`,
           );
@@ -153,29 +143,40 @@ function registerReportCommand(program) {
 
         // git log 默认新提交在前，日报按时间正序输出
         const commits = result.commits.slice().reverse();
+        const collected = [];
         for (const item of await shortlistCommits(projectPath, commits, options, folded)) {
           const committedAt = new Date(item.commit.committerDate);
           if (Number.isNaN(committedAt.getTime())) continue;
-          const date = formatDateKey(committedAt);
-          const suffix = item.label ? `（${item.label}）` : "";
-          const text = `${projectName}：${item.commit.subject}${suffix}`;
-          works.push({ date, text });
-          pushTo(worksByDate, date, text);
+          collected.push({
+            hash: item.commit.hash,
+            subject: item.commit.subject,
+            committerDate: item.commit.committerDate,
+            tag: item.tag,
+            noiseKind: item.noiseKind,
+          });
         }
+        projects.push({ name: projectName, commits: collected });
       }
 
-      const dayWorks = isDefault ? works.map((work) => work.text) : undefined;
-      const groups = isDefault ? undefined : buildGroups(range, notesByDate, worksByDate);
+      const model = buildReportModel({
+        period: {
+          kind: range.kind,
+          startDate: range.startDate,
+          endDate: range.endDate,
+          days: range.days,
+        },
+        notes,
+        projects,
+        folded,
+        warnings,
+        degraded,
+      });
 
-      const hasContent = isDefault
-        ? (notesByDate.get(range.startDate) || []).length > 0 || dayWorks.length > 0
-        : groups.some((group) => group.notes.length > 0 || group.works.length > 0);
+      const hasContent = model.stats.noteCount > 0 || model.stats.commitCount > 0;
 
       // 折叠计数只在默认折叠时提示；--stdout 走 stderr，保持管道输出纯净
       const foldedHint =
-        !options.showNoise && folded.length > 0
-          ? t("report.foldedHint", { count: folded.length, summary: summarizeFolded(folded) })
-          : "";
+        !options.showNoise && model.stats.foldedCount > 0 ? buildFoldedHint(model) : "";
       const printFoldedHint = () => {
         if (!foldedHint) return;
         if (options.stdout) {
@@ -198,15 +199,15 @@ function registerReportCommand(program) {
         console.log(chalk.yellow(`📝 ${label}`));
         console.log(t("report.emptyNextStep"));
         printFoldedHint();
-        if (degraded) {
+        if (model.degraded) {
           process.exitCode = 4;
         }
         return;
       }
 
       const report = isDefault
-        ? renderReport({ todayNotes: notesByDate.get(range.startDate) || [], dayWorks })
-        : renderRangeReport({ title: range.title, groups });
+        ? renderReport(toDailyReportInput(model))
+        : renderRangeReport(toRangeReportInput(model, range.title));
 
       if (options.stdout) {
         process.stdout.write(report);
@@ -229,7 +230,7 @@ function registerReportCommand(program) {
         }
       }
 
-      if (degraded) {
+      if (model.degraded || degraded) {
         process.exitCode = 4;
       }
     });
