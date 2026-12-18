@@ -157,6 +157,19 @@ test("buildReportJson 的 items 恒含噪音并用 noise 标识", () => {
   assert.strictEqual(commit.hash, "h1");
 });
 
+test("buildReportJson 不输出 timelineAt，缺时间笔记 at 保持 0", () => {
+  const model = buildReportModel({
+    period: PERIOD,
+    notes: [{ date: "2026-12-16", content: "no-time" }],
+  });
+  const json = buildReportJson({ model, data: DATA, projects: PROJECTS });
+
+  const note = json.days[0].items.find((item) => item.type === "note");
+  assert.deepStrictEqual(Object.keys(note), ["type", "order", "at", "content"]);
+  assert.strictEqual(note.at, 0);
+  assert.ok(!JSON.stringify(json).includes("timelineAt"));
+});
+
 test("buildReportJson 统计与警告使用稳定编码", () => {
   const json = buildReportJson({ model: makeModel(), data: DATA, projects: PROJECTS });
 

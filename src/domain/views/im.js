@@ -6,8 +6,14 @@ function isSingleDay(period) {
   return !period.endDate || period.endDate === period.startDate;
 }
 
+function sortAt(event) {
+  return event.timelineAt === undefined ? event.at : event.timelineAt;
+}
+
 function compareTimeline(a, b) {
-  if (a.at !== b.at) return a.at - b.at;
+  const atA = sortAt(a);
+  const atB = sortAt(b);
+  if (atA !== atB) return atA - atB;
   if (a.kind !== b.kind) return a.kind === "note" ? -1 : 1;
   return a.order - b.order;
 }

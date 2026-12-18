@@ -19,6 +19,21 @@ function noteTime(value) {
   return Number.isNaN(time) ? 0 : time;
 }
 
+// 缺 createdAt 的笔记用当天 00:00 参与时间线排序，但不改变 JSON 的 at
+function localDateStart(dateKey) {
+  const parts = String(dateKey).split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return 0;
+  const date = new Date(parts[0], parts[1] - 1, parts[2]);
+  if (
+    date.getFullYear() !== parts[0] ||
+    date.getMonth() !== parts[1] - 1 ||
+    date.getDate() !== parts[2]
+  ) {
+    return 0;
+  }
+  return date.getTime();
+}
+
 function compareDate(a, b) {
   if (a.date === b.date) return 0;
   return a.date < b.date ? -1 : 1;
@@ -50,12 +65,14 @@ function buildReportModel(facts = {}) {
   for (const note of notes) {
     if (!note || !note.date || !isWithin(note.date, period, notesEnd)) continue;
     order += 1;
+    const at = noteTime(note.createdAt);
     dayOf(note.date).notes.push({ order, content: note.content });
     events.push({
       kind: "note",
       order,
       date: note.date,
-      at: noteTime(note.createdAt),
+      at,
+      timelineAt: at === 0 ? localDateStart(note.date) : at,
       content: note.content,
     });
   }
@@ -80,6 +97,7 @@ function buildReportModel(facts = {}) {
         order,
         date: parsed.key,
         at: parsed.at,
+        timelineAt: parsed.at,
         hash: commit.hash,
         project: name,
         subject: commit.subject,

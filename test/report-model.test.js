@@ -21,6 +21,24 @@ function commit(overrides = {}) {
   };
 }
 
+test("笔记缺 createdAt 时 timelineAt 落在当天 00:00，at 保持 0", () => {
+  const model = buildReportModel({
+    period: PERIOD,
+    notes: [
+      { date: "2026-12-16", content: "no-time" },
+      { date: "2026-12-17", content: "bad-time", createdAt: "not-a-date" },
+      { date: "2026-12-15", content: "with-time", createdAt: "2026-12-15T08:00:00+08:00" },
+    ],
+  });
+
+  const byContent = new Map(model.events.map((event) => [event.content, event]));
+  assert.strictEqual(byContent.get("no-time").at, 0);
+  assert.strictEqual(byContent.get("no-time").timelineAt, new Date(2026, 11, 16).getTime());
+  assert.strictEqual(byContent.get("bad-time").at, 0);
+  assert.strictEqual(byContent.get("bad-time").timelineAt, new Date(2026, 11, 17).getTime());
+  assert.strictEqual(byContent.get("with-time").timelineAt, byContent.get("with-time").at);
+});
+
 test("buildReportModel 只保留区间内日期并按日期升序分组", () => {
   const model = buildReportModel({
     period: PERIOD,

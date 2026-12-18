@@ -8,11 +8,41 @@ const {
   toDailyReportInput,
   toRangeReportInput,
 } = require("../src/domain/views/plain");
+const { buildReportModel } = require("../src/domain/report-model");
+const { renderIm } = require("../src/domain/views/im");
 const { weeklySummary } = require("../src/domain/views/labels");
 const { getLocale, setLocale } = require("../src/i18n");
 const support = require("./support");
 
 const RANGE = "2026-12-15..2026-12-17";
+
+test("im 中缺 createdAt 的笔记落在自己日期最前", () => {
+  const model = buildReportModel({
+    period: { kind: "range", startDate: "2026-12-15", endDate: "2026-12-17", days: 3 },
+    notes: [
+      { date: "2026-12-16", content: "missing" },
+      { date: "2026-12-15", content: "day15", createdAt: "2026-12-15T08:00:00+08:00" },
+      { date: "2026-12-17", content: "day17", createdAt: "2026-12-17T08:00:00+08:00" },
+    ],
+    projects: [
+      {
+        name: "p",
+        commits: [
+          {
+            hash: "h1",
+            subject: "c16",
+            committerDate: "2026-12-16T10:00:00+08:00",
+            tag: "",
+            noiseKind: null,
+          },
+        ],
+      },
+    ],
+  });
+
+  const lines = renderIm(model).split("\r\n");
+  assert.deepStrictEqual(lines.slice(1, 5), ["- day15", "- missing", "- [p] c16", "- day17"]);
+});
 
 test("weekly 摘要英文处理 0/1/2 单复数，中文逐字节不变", () => {
   const previous = getLocale();
