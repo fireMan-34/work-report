@@ -266,6 +266,8 @@ work-report report --template standup --format yaml --no-clipboard
 | `{{#i18n "key" name=path}}` | 引用 i18n 文案，自闭合；自然语言必须走 i18n 键，不能硬编码 |
 | `{{! 注释 }}` / `{{!@version 1}}` / `{{!@description …}}` | 注释与文件头元数据 |
 
+内置 `daily` / `standup` 模板已处理空主题：提交主题为空时分别输出 `项目：（无主题）` 与 `（无主题）`；自定义模板输出由正文决定，`{{subject}}` 仍为空串，不自动兜底。
+
 失败一律报错、不退让：模板不存在退 5；静态校验失败退 6；渲染期诊断退 7；模板文件读写与数据层错误同为退 3；`--json` 与 `--template`、`--view` 与 `--template` 互斥，退 2；显式 `--format` 但无 `--template` 也退 2。非交互环境删除模板未加 `--yes` 退 2；`edit` 中编辑器非零退出（含 `:cq`、Ctrl-C 之外的取消）视为放弃：不落盘、原模板不变、草稿保留并提示路径、退 0，真正收到 SIGINT 仍为 130。
 
 `--format json|yaml` 跳过正文静态校验：路径、类型与 i18n 问题只在 stderr 提示，退出码不变；语法与元数据错误仍退 6。`template validate` 与 `--format text` 始终做完整正文校验。

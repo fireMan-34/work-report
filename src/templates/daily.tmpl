@@ -4,7 +4,7 @@
 {{#each days}}
 ## {{date}}
 {{#each items}}
-- {{#if content}}{{content}}{{/if}}{{#if subject}}{{project}}：{{subject}}{{/if}}
+- {{#if content}}{{content}}{{/if}}{{#if project}}{{#if subject}}{{project}}：{{subject}}{{else}}{{project}}：{{#i18n "report.subject.empty"}}{{/if}}{{/if}}
 {{/each}}
 {{/each}}
 {{else}}暂无工作记录
