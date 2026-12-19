@@ -73,9 +73,16 @@ function t(key, params = {}) {
   return interpolate(String(value), params);
 }
 
+// 中英任一存在即视为可用文案键
+function hasMessage(key) {
+  if (typeof key !== "string" || key === "") return false;
+  return lookup(DEFAULT_LOCALE, key) !== undefined || lookup("en", key) !== undefined;
+}
+
 exports.DEFAULT_LOCALE = DEFAULT_LOCALE;
 exports.SUPPORTED_LOCALES = SUPPORTED_LOCALES;
 exports.getLocale = getLocale;
 exports.resolveLocale = resolveLocale;
 exports.setLocale = setLocale;
 exports.t = t;
+exports.hasMessage = hasMessage;

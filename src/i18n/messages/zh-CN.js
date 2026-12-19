@@ -99,6 +99,8 @@ module.exports = {
   "report.option.noClassify": "关闭噪音识别，回退为原始提交列表",
   "report.option.view": "输出视图：plain / im / weekly（默认 plain）",
   "report.option.json": "输出 schemaVersion 1 的 JSON（隐含 --stdout 与 --no-clipboard，不能与 --view 同用）",
+  "report.option.template": "用指定模板渲染报告（不能与 --json、--view 同用）",
+  "report.option.format": "模板输出格式：text / json / yaml（默认 text）",
   "report.helpExamples":
     "\n示例：\n" +
     "  $ work-report report                          今日日报（默认）\n" +
@@ -133,6 +135,10 @@ module.exports = {
   "report.error.unsupportedPeriod": "支持的区间：{usage}",
   "report.error.invalidView": "❌ 不支持的视图：{value}（可选：plain / im / weekly）",
   "report.error.jsonViewConflict": "❌ --json 不能与 --view 同时使用",
+  "report.error.jsonTemplateConflict": "❌ --json 不能与 --template 同时使用",
+  "report.error.viewTemplateConflict": "❌ --view 不能与 --template 同时使用",
+  "report.error.formatNeedsTemplate": "❌ --format 只能与 --template 一起使用",
+  "report.error.invalidFormat": "❌ 不支持的模板格式：{value}（可选：text / json / yaml）",
   "report.im.title.day": "{date} 工作日报",
   "report.im.title.range": "{start} ~ {end} 工作记录",
   "report.weekly.summary": "共 {days} {daysUnit}有记录：{notes} {notesUnit}，{commits} {commitsUnit}",
@@ -146,6 +152,53 @@ module.exports = {
   "report.weekday.5": "周五",
   "report.weekday.6": "周六",
   "report.weekday.7": "周日",
+
+  "template.description": "管理模板：列出、查看、校验、新建、导入、改名、删除与编辑",
+  "template.helpExamples":
+    "\n示例：\n" +
+    "  $ work-report report template list\n" +
+    "  $ work-report report template show daily\n" +
+    "  $ work-report report template validate daily\n" +
+    "  $ work-report report template new my-daily\n" +
+    "  $ work-report report template add my-daily ./my-daily.tmpl --force\n" +
+    "  $ work-report report template remove my-daily --yes\n" +
+    "  $ work-report report template edit my-daily\n",
+  "template.argument.name": "模板名（小写字母、数字与连字符，最长 32）",
+  "template.argument.target": "新模板名",
+  "template.argument.file": "要导入的模板文件路径",
+  "template.option.force": "覆盖同名模板",
+  "template.option.yes": "跳过删除确认（非交互环境必须显式给出）",
+  "template.option.forceRemove": "--yes 的隐藏别名，兼容已有脚本",
+  "template.list.description": "列出项目、全局与内置三层模板",
+  "template.list.title": "模板列表：",
+  "template.list.empty": "暂无模板",
+  "template.list.item": "  {name}（{source}）",
+  "template.list.shadowed": "（被 {source} 遮蔽）",
+  "template.show.description": "输出模板原文",
+  "template.show.header": "# {name}（{source}）：{path}",
+  "template.validate.description": "校验模板语法与字段路径",
+  "template.validate.diagnostic": "第 {line} 行第 {column} 列：{message}",
+  "template.validate.failed": "❌ 模板校验失败：{name}（{count} 处问题）",
+  "template.validate.ok": "✅ 模板校验通过：{name}（each {each} / if {if} / i18n {i18n}）",
+  "template.create.description": "在项目层新建模板骨架",
+  "template.create.created": "✅ 已创建模板：{name}（{path}）",
+  "template.import.description": "把外部文件导入为模板",
+  "template.import.imported": "✅ 已导入模板：{name}（{path}）",
+  "template.rename.description": "重命名模板",
+  "template.rename.renamed": "✅ 已重命名模板：{from} → {to}",
+  "template.remove.description": "删除模板；非交互环境需 --yes，内置模板只读",
+  "template.remove.removed": "✅ 已删除模板：{name}",
+  "template.remove.confirm": "确认删除模板 {name}？(y/N) ",
+  "template.remove.confirmRequired": "❌ 非交互环境删除模板需要 --yes",
+  "template.remove.cancelled": "⚠️  已取消删除",
+  "template.edit.description": "在编辑器中修改模板，校验通过后安装",
+  "template.edit.draft": "草稿：{path}",
+  "template.edit.readFailed": "读取草稿失败",
+  "template.edit.invalid": "❌ 草稿未通过校验，已保留：{path}",
+  "template.edit.notSaved": "⚠️  编辑器未保存退出，模板未改动；草稿保留：{path}",
+  "template.edit.installed": "✅ 已安装模板：{name}",
+  "template.render.invalid": "模板未通过校验：{name}（{count} 处问题）",
+  "template.render.failed": "模板渲染失败：{name}",
 
   "period.error.invalidDate": "无效日期：{value}（应为 YYYY-MM-DD）",
   "period.error.dateNotExist": "无效日期：{value}（该日期不存在）",
@@ -206,4 +259,22 @@ module.exports = {
   "diagnostics.PROJECT_PATH_MISSING": "PROJECT_PATH_MISSING：路径不存在：{path}",
   "diagnostics.PROJECT_NOT_REPO": "PROJECT_NOT_REPO：不是 Git 仓库：{path}",
   "diagnostics.PROJECT_SKIPPED": "PROJECT_SKIPPED：项目不可用：{path}",
+
+  "template.diag.UNCLOSED_BLOCK": "块 {{#{name}}} 未闭合，应以 {{/{name}}} 闭合",
+  "template.diag.MISMATCHED_CLOSE":
+    "闭合标签 {{/{name}}} 与栈顶开标签 {{/{openName}}} 不匹配（开标签在第 {openLine} 行第 {openColumn} 列）",
+  "template.diag.MISMATCHED_CLOSE_ORPHAN": "闭合标签 {{/{name}}} 没有对应的开标签",
+  "template.diag.UNEXPECTED_ELSE": "意外的 {{else}}：当前不在 if 块内，或该 if 已有 else",
+  "template.diag.UNKNOWN_BLOCK": "未知块：{{#{name}}}",
+  "template.diag.BAD_CLOSE": "无法识别的闭合标签：{text}",
+  "template.diag.BAD_PATH": "非法路径：{path}",
+  "template.diag.UNKNOWN_PATH": "未知路径：{path}",
+  "template.diag.UNKNOWN_PATH_HINT": "未知路径：{path}（是否想写 {suggestion}）",
+  "template.diag.RESERVED_PATH": "路径使用了保留键：{path}",
+  "template.diag.OPEN_MAP": "动态键映射不能下钻：{path}",
+  "template.diag.TYPE_ERROR": "路径 {path} 的类型不支持此处用法（需要 {expected}）",
+  "template.diag.I18N_KEY_MISSING": "i18n 文案键不存在：{key}",
+  "template.diag.I18N_ARG_TYPE": "i18n 参数 {name} 必须是标量路径",
+  "template.diag.TOO_DEEP": "嵌套深度超过 {max} 层",
+  "template.diag.BAD_METADATA": "模板元数据 version 非法：{value}",
 };

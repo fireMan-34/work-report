@@ -44,7 +44,7 @@ work-report/
 
 ## 命令总览
 
-共 13 个可见叶子命令（另有一个隐藏别名 `work-report whoami`）：
+共 21 个可见叶子命令（另有一个隐藏别名 `work-report whoami`）：
 
 | 命令 | 作用 |
 | --- | --- |
@@ -157,6 +157,8 @@ work-report report --since 2026-12-01 --until 2026-12-07
 | `--no-classify` | 关闭噪音识别，回退为原始提交列表 |
 | `--view <plain\|im\|weekly>` | 输出视图，默认 `plain`；与区间参数互不影响 |
 | `--json` | 输出 `schemaVersion: 1` 的 JSON；隐含 `--stdout` 与 `--no-clipboard`，不能与 `--view` 同用 |
+| `--template <name>` | 用指定模板渲染报告；与 `--json`、`--view` 互斥 |
+| `--format text\|json\|yaml` | 模板输出格式，默认 `text`；只在 `--template` 下合法，无模板时显式给出退 2 |
 
 无数据时不生成报告、不碰剪贴板，只输出提示与下一步命令；退出码仍为 0（若同时存在降级则为 4）。
 
@@ -200,6 +202,61 @@ work-report report week --view weekly --stdout --no-clipboard
 work-report report --json
 work-report report week --json
 ```
+
+#### 模板渲染（`--template` / `--format`）
+
+`--template <name>` 用模板渲染报告；`--format` 决定产物形态，默认 `text`：
+
+```bash
+work-report report week --template daily
+work-report report week --template daily --format text --stdout
+work-report report week --template daily --format json --stdout
+work-report report --template standup --format yaml --no-clipboard
+```
+
+- `--format text`：执行模板正文，输出渲染文本，复用剪贴板逻辑（`--stdout` 或 `--no-clipboard` 时不复制）。
+- `--format json` / `yaml`：**只序列化模板数据，不执行模板正文**，字段值零格式化；两者都不写剪贴板。
+- 模板分支不进入文本空态、不打印折叠提示；`--show-noise` 只影响模板数据本身。
+- 诊断、警告、迁移提示与「已复制」提示一律走 stderr，stdout 只有文档。
+
+`report template` 子命令：
+
+| 子命令 | 用途 | 关键参数 |
+| --- | --- | --- |
+| `template list` | 列出项目 / 全局 / 内置三层模板，并标注遮蔽来源 | 无 |
+| `template show <name>` | 输出模板原文、来源与路径 | 无 |
+| `template validate <name>` | 校验模板语法与字段路径 | 无；失败退 6 |
+| `template new <name>`（别名 `create`） | 在项目层新建模板骨架 | `--force` 覆盖同名模板 |
+| `template add <name> <file>`（别名 `import`） | 把外部文件导入为模板 | `<file>` 源文件；`--force` 覆盖同名 |
+| `template edit <name>` | 写草稿并在 `$EDITOR` / `$VISUAL` 中修改，校验通过后安装 | 校验失败保留草稿并退 6；编辑器非零退出视为放弃，草稿保留、退 0 |
+| `template remove <name>` | 删除模板；内置模板只读 | `-y, --yes` 跳过确认（非交互环境必须显式给出，`--force` 为其隐藏别名） |
+| `template rename <from> <to>` | 重命名模板 | 无 |
+
+模板目录三层，同名时优先级从高到低：
+
+1. 项目层：`<当前目录>/.work-report/templates/<name>.tmpl`
+2. 全局层：`<数据目录>/templates/<name>.tmpl`；`WORK_REPORT_DATA_DIR` 可重定向整个数据目录（含模板）
+3. 内置层：安装包内 `src/templates/<name>.tmpl`，只读，不可改名或删除
+
+扩展名固定为 `.tmpl`，模板名只允许小写字母、数字与连字符，最长 32 位。
+
+模板语法边界（不提供函数调用、运算符、`../` 与动态键）：
+
+| 语法 | 说明 |
+| --- | --- |
+| `{{path}}` | 输出白名单字段，如 `{{period.startDate}}`、`{{days[].items[].content}}` |
+| `{{#each path}}…{{/each}}` | 遍历数组，内层可直接访问元素字段并回退到外层作用域 |
+| `{{#if path}}…{{else}}…{{/if}}` | 按真值选择分支；`else` 可有可无 |
+| `{{#i18n "key" name=path}}` | 引用 i18n 文案，自闭合；自然语言必须走 i18n 键，不能硬编码 |
+| `{{! 注释 }}` / `{{!@version 1}}` / `{{!@description …}}` | 注释与文件头元数据 |
+
+失败一律报错、不退让：模板不存在退 5；静态校验失败退 6；渲染期诊断退 7；模板文件读写与数据层错误同为退 3；`--json` 与 `--template`、`--view` 与 `--template` 互斥，退 2；显式 `--format` 但无 `--template` 也退 2。非交互环境删除模板未加 `--yes` 退 2；`edit` 中编辑器非零退出（含 `:cq`、Ctrl-C 之外的取消）视为放弃：不落盘、原模板不变、草稿保留并提示路径、退 0，真正收到 SIGINT 仍为 130。
+
+模板 JSON 与 `--json` 的关系：两者同源（同一份白名单数据）但属于两套契约。
+
+- `--json`：带 `schemaVersion`，不含 `templateName` / `templateVersion`。
+- 模板 `--format json|yaml`：强制带 `templateName` 与 `templateVersion`，**不含 `schemaVersion`**；模板正文不可引用这两个保留键（静态校验已拦截）。
+- 脚本判定：有 `schemaVersion` 按 `--json` 契约解析；有 `templateName` 按模板产物解析；两者都没有或同时出现视为异常。
 
 #### 统计口径
 
@@ -263,14 +320,33 @@ work-report report --lang zh-CN              # 覆盖环境变量
 
 ## 退出码
 
-| 退出码 | 含义 |
-| --- | --- |
-| 0 | 成功；`report` 无数据也属于成功 |
-| 1 | 未预期异常（入口统一打印 `❌`）；Commander 自身的未知命令、缺少必填参数、未知选项 |
-| 2 | 用法错误：非法或不存在的日期、结束早于起始、位置参数与 `--since/--until` 同用、无效动作、`note add` 缺内容、`note remove` 序号越界、`git add` 不在 Git 项目、非交互环境 `git clear` 未加 `--yes`、非法 `--lang`、`identity add` 名称/邮箱/重复校验失败、`identity use/bind` 身份不存在、非 TTY 环境直接执行 `identity` 或 `identity bind` |
-| 3 | 数据层错误：数据文件损坏（备份成功或失败均返回 3）；数据文件 `schemaVersion` 高于当前支持版本时拒绝写入，`meta.json` 与 `meta.bak.json` 均不改动 |
-| 4 | 降级：追踪项目路径不存在或不是 Git 仓库、无法解析项目 `user.name`、分类探测失败、剪贴板写入失败；已生成的报告仍会输出 |
-| 130 | 身份交互流程被 Ctrl+C 中断 |
+号段声明：5–9 归模板相关错误，10–19 预留给核心后续使用。
+
+**通用**
+
+| 退出码 | 含义 | 引入版本 |
+| --- | --- | --- |
+| 0 | 成功；`report` 无数据也属于成功 | — |
+| 1 | 未预期异常（入口统一打印 `❌`）；Commander 自身的未知命令、缺少必填参数、未知选项 | — |
+| 2 | 用法错误：非法或不存在的日期、结束早于起始、位置参数与 `--since/--until` 同用、无效动作、`note add` 缺内容、`note remove` 序号越界、`git add` 不在 Git 项目、非交互环境 `git clear` / `report template remove` 未加 `--yes`、非法 `--lang`、`identity add` 名称/邮箱/重复校验失败、`identity use/bind` 身份不存在、非 TTY 环境直接执行 `identity` 或 `identity bind`；`--json`/`--view` 与 `--template` 互斥、显式 `--format` 但无 `--template`、非法 `--format` | — |
+| 130 | 身份交互流程被 Ctrl+C 中断 | — |
+
+**数据与降级**
+
+| 退出码 | 含义 | 引入版本 |
+| --- | --- | --- |
+| 3 | 数据层错误：数据文件损坏（备份成功或失败均返回 3）；数据文件 `schemaVersion` 高于当前支持版本时拒绝写入，`meta.json` 与 `meta.bak.json` 均不改动；模板文件读写、重命名、删除与草稿操作失败同属 3 | — |
+| 4 | 降级：追踪项目路径不存在或不是 Git 仓库、无法解析项目 `user.name`、分类探测失败、剪贴板写入失败；已生成的报告仍会输出 | — |
+
+**模板**
+
+| 退出码 | 含义 | 引入版本 |
+| --- | --- | --- |
+| 5 | 模板不存在（含 `show` / `validate` / `edit` / 渲染指定的模板） | 2.5.0 |
+| 6 | 模板静态校验失败：语法、字段路径、类型、i18n 键与参数，或 `edit` 草稿未通过校验 | 2.5.0 |
+| 7 | 模板渲染失败：渲染期诊断，如运行期类型不允许 | 2.5.0 |
+
+`—` 表示 2.4.0 及之前已存在的退出码。
 
 ## 数据存储
 
@@ -333,7 +409,7 @@ work-report report --lang zh-CN              # 覆盖环境变量
 git clone https://github.com/fireMan-34/work-report.git
 cd work-report
 npm ci
-npm test                 # node --test，当前 151 条
+npm test                 # node --test，当前 262 条
 npm run work-report -- --help
 ```
 
