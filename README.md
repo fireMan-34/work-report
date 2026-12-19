@@ -215,9 +215,20 @@ work-report report --template standup --format yaml --no-clipboard
 ```
 
 - `--format text`：执行模板正文，输出渲染文本，复用剪贴板逻辑（`--stdout` 或 `--no-clipboard` 时不复制）。
-- `--format json` / `yaml`：**只序列化模板数据，不执行模板正文**，字段值零格式化；两者都不写剪贴板。
+- `--format json` / `yaml`：**只序列化模板数据，不执行模板正文**，除展示字段外字段值零格式化；两者都不写剪贴板。
 - 模板分支不进入文本空态、不打印折叠提示；`--show-noise` 只影响模板数据本身。
 - 诊断、警告、迁移提示与「已复制」提示一律走 stderr，stdout 只有文档。
+
+模板数据在 `--json` 字段之上追加展示字段，`--format text` 与 `--format json|yaml` 共用同一份数据：
+
+| 字段 | 说明 |
+| --- | --- |
+| `days[].weekday` | 短星期，随 `--lang` 变化：`周一` / `Mon` |
+| `days[].displayDate` | 短日期，随 `--lang` 变化：`12月15日` / `Dec 15` |
+| `months[]` | 月 → 日两层：`month`（`YYYY-MM`）、`displayMonth`（`2026年12月` / `December 2026`）与 `days[]`；`months[].days[]` 与 `days[]` 完全同构 |
+
+- 展示字段由内置 `Intl.DateTimeFormat` 按 UTC 生成，只存在于模板数据，不进入 `--json`；非法日期为空串。
+- 其余字段与 `--json` 同源同值；`months` 按 `days` 的先后顺序分组，月内保持原有日序。
 
 `report template` 子命令：
 

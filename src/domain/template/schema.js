@@ -59,6 +59,14 @@ const ITEM_ELEMENT = {
   discriminator: "type",
 };
 
+// days[] 与 months[].days[] 共用元素定义；展示字段只有模板数据提供，故 optional
+const DAY_FIELDS = [
+  defineField("date", "string"),
+  defineField("weekday", "string", { optional: true }),
+  defineField("displayDate", "string", { optional: true }),
+  defineField("items", "array", { element: ITEM_ELEMENT }),
+];
+
 const TEMPLATE_SCHEMA = {
   name: "root",
   type: "object",
@@ -106,11 +114,17 @@ const TEMPLATE_SCHEMA = {
       },
     }),
     defineField("days", "array", {
+      element: { type: "object", fields: DAY_FIELDS },
+    }),
+    // months 只出现在模板数据，不进入 --json，故整体 optional
+    defineField("months", "array", {
+      optional: true,
       element: {
         type: "object",
         fields: [
-          defineField("date", "string"),
-          defineField("items", "array", { element: ITEM_ELEMENT }),
+          defineField("month", "string"),
+          defineField("displayMonth", "string"),
+          defineField("days", "array", { element: { type: "object", fields: DAY_FIELDS } }),
         ],
       },
     }),

@@ -21,6 +21,14 @@ const DOCUMENT_OUTPUT =
   "2026-12-16 n:补用例 c:feat: update workspace \n" +
   "\n";
 
+// 2.5.0 内置模板的逐字节基线，用于确认新增展示字段不改变旧模板输出
+const DAILY_BUILTIN_OUTPUT =
+  "工作日报 2026-12-15\n\n## 2026-12-15\n\n- 梳理测试范围\n\n- work-report：补冒烟测试\n\n\n" +
+  "## 2026-12-16\n\n- 补用例\n\n- work-report：feat: update workspace\n\n\n\n";
+const STANDUP_BUILTIN_OUTPUT =
+  "站会速览 2026-12-15 ~ 2026-12-16\n\n2026-12-15\n\n- 梳理测试范围\n\n- 补冒烟测试\n\n\n" +
+  "2026-12-16\n\n- 补用例\n\n- feat: update workspace\n\n\n\n";
+
 function projectTemplates(dir) {
   return path.join(dir, ".work-report", "templates");
 }
@@ -465,6 +473,21 @@ test("--template 渲染 text 逐字节输出且独占 stdout", () => {
   }
 });
 
+test("内置模板渲染逐字节不受新增展示字段影响", () => {
+  const dir = prepareTemplateRepo();
+  try {
+    const daily = support.runCli(dir, ["report", RANGE, "--template", "daily", "--stdout"]);
+    assert.strictEqual(daily.status, 0, daily.stderr);
+    assert.strictEqual(daily.stdout, DAILY_BUILTIN_OUTPUT);
+
+    const standup = support.runCli(dir, ["report", RANGE, "--template", "standup", "--stdout"]);
+    assert.strictEqual(standup.status, 0, standup.stderr);
+    assert.strictEqual(standup.stdout, STANDUP_BUILTIN_OUTPUT);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
 test("--template 默认复制到剪贴板，--no-clipboard 与 --stdout 不碰", () => {
   const dir = prepareTemplateRepo();
   try {
@@ -598,7 +621,7 @@ test("loadValidatedTemplate 按路径与 mtime/size 缓存并在文件变化后�
   }
 });
 
-test("--format json 与 --json 的结构差集恰为两个保留键", () => {
+test("--format json 与 --json 的结构差集为 months 与两个保留键", () => {
   const dir = prepareTemplateRepo();
   try {
     const base = support.runCli(dir, ["report", RANGE, "--json"]);
@@ -620,17 +643,25 @@ test("--format json 与 --json 的结构差集恰为两个保留键", () => {
     assert.strictEqual(result.stdout, `${JSON.stringify(templateData, null, 2)}\n`);
 
     const baseData = JSON.parse(base.stdout);
+    // months 与 days 展示字段为模板专属，本批新增
     assert.deepStrictEqual(
       Object.keys(templateData).filter((key) => !(key in baseData)),
-      ["templateName", "templateVersion"],
+      ["months", "templateName", "templateVersion"],
     );
     assert.deepStrictEqual(
+      Object.keys(templateData)
+        .filter((key) => key !== "months")
+        .slice(0, Object.keys(baseData).length),
       Object.keys(baseData),
-      Object.keys(templateData).slice(0, Object.keys(baseData).length),
     );
     for (const key of Object.keys(baseData)) {
+      if (key === "days") continue;
       assert.deepStrictEqual(templateData[key], baseData[key], key);
     }
+    assert.deepStrictEqual(
+      templateData.days.map(({ weekday, displayDate, ...day }) => day),
+      baseData.days,
+    );
     assert.strictEqual(templateData.templateName, "mine");
     assert.strictEqual(templateData.templateVersion, 2);
   } finally {
@@ -705,7 +736,7 @@ test("--format json/yaml 不写剪贴板", () => {
   }
 });
 
-test("中英文模板 JSON 只含数据，不出现本地化文案", () => {
+test("模板 JSON 不含 i18n 文案，展示字段随 --lang 变化", () => {
   const dir = prepareTemplateRepo();
   try {
     const zh = support.runCli(dir, ["report", RANGE, "--template", "mine", "--format", "json"]);
@@ -721,13 +752,34 @@ test("中英文模板 JSON 只含数据，不出现本地化文案", () => {
     ]);
     assert.strictEqual(zh.status, 0, zh.stderr);
     assert.strictEqual(en.status, 0, en.stderr);
-    assert.strictEqual(zh.stdout, en.stdout);
-    assert.ok(!zh.stdout.includes("工作日报"), zh.stdout);
-    assert.ok(!zh.stdout.includes("Daily Report"), zh.stdout);
+    for (const output of [zh.stdout, en.stdout]) {
+      assert.ok(!output.includes("工作日报"), output);
+      assert.ok(!output.includes("Daily Report"), output);
+    }
 
-    const data = JSON.parse(zh.stdout);
-    assert.strictEqual(data.templateName, "mine");
-    assert.strictEqual(data.stats.noteCount, 2);
+    const zhData = JSON.parse(zh.stdout);
+    const enData = JSON.parse(en.stdout);
+    assert.strictEqual(zhData.templateName, "mine");
+    assert.strictEqual(zhData.stats.noteCount, 2);
+    assert.deepStrictEqual(
+      [zhData.days[0].weekday, zhData.days[0].displayDate, zhData.months[0].displayMonth],
+      ["周二", "12月15日", "2026年12月"],
+    );
+    assert.deepStrictEqual(
+      [enData.days[0].weekday, enData.days[0].displayDate, enData.months[0].displayMonth],
+      ["Tue", "Dec 15", "December 2026"],
+    );
+
+    // 去掉展示字段后中英两份数据完全一致
+    const stripDisplay = (value) => ({
+      ...value,
+      days: value.days.map(({ weekday, displayDate, ...day }) => day),
+      months: value.months.map(({ displayMonth, ...month }) => ({
+        ...month,
+        days: month.days.map(({ weekday, displayDate, ...day }) => day),
+      })),
+    });
+    assert.deepStrictEqual(stripDisplay(zhData), stripDisplay(enData));
   } finally {
     support.cleanup(dir);
   }
