@@ -103,6 +103,8 @@ module.exports = {
   "report.option.noClassify": "Disable noise detection and list raw commits",
   "report.option.view": "Output view: plain / im / weekly (default: plain)",
   "report.option.json": "Output schemaVersion 1 JSON (implies --stdout and --no-clipboard; cannot be combined with --view)",
+  "report.option.template": "Render the report with the named template (cannot be combined with --json or --view)",
+  "report.option.format": "Template output format: text / json / yaml (default: text)",
   "report.helpExamples":
     "\nExamples:\n" +
     "  $ work-report report                          Today's report (default)\n" +
@@ -139,6 +141,10 @@ module.exports = {
   "report.error.unsupportedPeriod": "Supported periods: {usage}",
   "report.error.invalidView": "❌ Unsupported view: {value} (choose from: plain / im / weekly)",
   "report.error.jsonViewConflict": "❌ --json cannot be combined with --view",
+  "report.error.jsonTemplateConflict": "❌ --json cannot be combined with --template",
+  "report.error.viewTemplateConflict": "❌ --view cannot be combined with --template",
+  "report.error.formatNeedsTemplate": "❌ --format can only be used together with --template",
+  "report.error.invalidFormat": "❌ Unsupported template format: {value} (choose from: text / json / yaml)",
   "report.im.title.day": "{date} Daily Report",
   "report.im.title.range": "{start} ~ {end} Work Log",
   "report.weekly.summary": "{days} {daysUnit} with records: {notes} {notesUnit}, {commits} {commitsUnit}",
@@ -152,6 +158,53 @@ module.exports = {
   "report.weekday.5": "Fri",
   "report.weekday.6": "Sat",
   "report.weekday.7": "Sun",
+
+  "template.description": "Manage templates: list, show, validate, create, import, rename, remove and edit",
+  "template.helpExamples":
+    "\nExamples:\n" +
+    "  $ work-report report template list\n" +
+    "  $ work-report report template show daily\n" +
+    "  $ work-report report template validate daily\n" +
+    "  $ work-report report template new my-daily\n" +
+    "  $ work-report report template add my-daily ./my-daily.tmpl --force\n" +
+    "  $ work-report report template remove my-daily --yes\n" +
+    "  $ work-report report template edit my-daily\n",
+  "template.argument.name": "Template name (lowercase letters, digits and hyphens, up to 32)",
+  "template.argument.target": "New template name",
+  "template.argument.file": "Template file to import",
+  "template.option.force": "Overwrite an existing template with the same name",
+  "template.option.yes": "Skip the removal confirmation (required in non-interactive environments)",
+  "template.option.forceRemove": "Hidden alias of --yes for existing scripts",
+  "template.list.description": "List project, global and builtin templates",
+  "template.list.title": "Templates:",
+  "template.list.empty": "No templates yet",
+  "template.list.item": "  {name} ({source})",
+  "template.list.shadowed": " (shadowed by {source})",
+  "template.show.description": "Print the raw template content",
+  "template.show.header": "# {name} ({source}): {path}",
+  "template.validate.description": "Validate template syntax and field paths",
+  "template.validate.diagnostic": "Line {line}, column {column}: {message}",
+  "template.validate.failed": "❌ Template validation failed: {name} ({count} issues)",
+  "template.validate.ok": "✅ Template is valid: {name} (each {each} / if {if} / i18n {i18n})",
+  "template.create.description": "Create a template skeleton in the project scope",
+  "template.create.created": "✅ Created template: {name} ({path})",
+  "template.import.description": "Import an external file as a template",
+  "template.import.imported": "✅ Imported template: {name} ({path})",
+  "template.rename.description": "Rename a template",
+  "template.rename.renamed": "✅ Renamed template: {from} → {to}",
+  "template.remove.description": "Remove a template; --yes is required in non-interactive environments, builtin templates are read-only",
+  "template.remove.removed": "✅ Removed template: {name}",
+  "template.remove.confirm": "Remove template {name}? (y/N) ",
+  "template.remove.confirmRequired": "❌ Removing a template in a non-interactive environment requires --yes",
+  "template.remove.cancelled": "⚠️  Removal cancelled",
+  "template.edit.description": "Edit a template in the editor and install it after validation",
+  "template.edit.draft": "Draft: {path}",
+  "template.edit.readFailed": "Failed to read the draft",
+  "template.edit.invalid": "❌ Draft failed validation and was kept: {path}",
+  "template.edit.notSaved": "⚠️  Editor exited without saving; the template is unchanged, draft kept: {path}",
+  "template.edit.installed": "✅ Installed template: {name}",
+  "template.render.invalid": "Template failed validation: {name} ({count} issues)",
+  "template.render.failed": "Template rendering failed: {name}",
 
   "period.error.invalidDate": "Invalid date: {value} (expected YYYY-MM-DD)",
   "period.error.dateNotExist": "Invalid date: {value} (no such date)",
@@ -215,4 +268,23 @@ module.exports = {
   "diagnostics.PROJECT_PATH_MISSING": "PROJECT_PATH_MISSING: path does not exist: {path}",
   "diagnostics.PROJECT_NOT_REPO": "PROJECT_NOT_REPO: not a Git repository: {path}",
   "diagnostics.PROJECT_SKIPPED": "PROJECT_SKIPPED: project unavailable: {path}",
+
+  "template.diag.UNCLOSED_BLOCK": 'Block {{#{name}}} is not closed; expected {{/{name}}}',
+  "template.diag.MISMATCHED_CLOSE":
+    "Closing tag {{/{name}}} does not match the open tag {{/{openName}}} (open tag at line {openLine}, column {openColumn})",
+  "template.diag.MISMATCHED_CLOSE_ORPHAN": "Closing tag {{/{name}}} has no matching open tag",
+  "template.diag.UNEXPECTED_ELSE":
+    "Unexpected {{else}}: not inside an if block, or the if already has an else",
+  "template.diag.UNKNOWN_BLOCK": "Unknown block: {{#{name}}}",
+  "template.diag.BAD_CLOSE": "Unrecognized closing tag: {text}",
+  "template.diag.BAD_PATH": "Invalid path: {path}",
+  "template.diag.UNKNOWN_PATH": "Unknown path: {path}",
+  "template.diag.UNKNOWN_PATH_HINT": "Unknown path: {path} (did you mean {suggestion}?)",
+  "template.diag.RESERVED_PATH": "Path uses a reserved key: {path}",
+  "template.diag.OPEN_MAP": "Dynamic key map cannot be drilled into: {path}",
+  "template.diag.TYPE_ERROR": "Path {path} cannot be used here (expected {expected})",
+  "template.diag.I18N_KEY_MISSING": "i18n message key not found: {key}",
+  "template.diag.I18N_ARG_TYPE": "i18n argument {name} must be a scalar path",
+  "template.diag.TOO_DEEP": "Nesting exceeds {max} levels",
+  "template.diag.BAD_METADATA": "Invalid template metadata version: {value}",
 };

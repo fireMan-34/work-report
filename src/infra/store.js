@@ -384,4 +384,5 @@ exports.formatDate = formatDate;
 exports.getConfigRevision = getConfigRevision;
 exports.normalize = normalize;
 exports.readData = readData;
+exports.resolveDataFile = resolveDataFile;
 exports.saveData = saveData;

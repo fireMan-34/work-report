@@ -4,6 +4,7 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { test } = require("node:test");
 
+const { formatDateKey, resolvePeriod } = require("../src/domain/period");
 const support = require("./support");
 
 test("report 命令已注册到 CLI", () => {
@@ -330,4 +331,38 @@ test("report --stdout 只输出正文，不加分隔线也不复制", () => {
   } finally {
     support.cleanup(dir);
   }
+});
+
+// 冻结守护：固定夹具下的整串 golden，锁住 plain 视图的逐字节输出
+test("冻结守护：report / --stdout / week 的输出与常量逐字节一致", () => {
+  const dir = prepareReportSandbox();
+  try {
+    const bar = "=".repeat(40);
+    const body = "1. 梳理测试范围\r\n2. work-report：补冒烟测试\r\n";
+    const copied = `\n✅ 日报已复制到剪贴板！直接粘贴使用\n`;
+
+    const daily = support.runCli(dir, ["report"]);
+    assert.strictEqual(daily.status, 0, daily.stderr);
+    assert.strictEqual(daily.stdout, `\n${bar}\n${body}\n${bar}\n${copied}`);
+
+    const stdout = support.runCli(dir, ["report", "--stdout"]);
+    assert.strictEqual(stdout.status, 0, stdout.stderr);
+    assert.strictEqual(stdout.stdout, body);
+
+    const week = support.runCli(dir, ["report", "week"]);
+    assert.strictEqual(week.status, 0, week.stderr);
+    assert.strictEqual(
+      week.stdout,
+      `\n${bar}\n${resolvePeriod("week").title}\r\n【${formatDateKey(new Date())}】\r\n${body}\n${bar}\n${copied}`,
+    );
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("冻结守护：VIEW_NAMES 与 renderView 签名未变", () => {
+  const views = require("../src/domain/views");
+  assert.deepStrictEqual(views.VIEW_NAMES, ["plain", "im", "weekly"]);
+  assert.strictEqual(views.DEFAULT_VIEW, "plain");
+  assert.strictEqual(views.renderView.length, 2);
 });
