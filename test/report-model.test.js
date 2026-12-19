@@ -65,11 +65,11 @@ test("buildReportModel 只保留区间内日期并按日期升序分组", () => 
   );
   assert.deepStrictEqual(model.days[0].notes, [{ order: 2, content: "n1" }]);
   assert.deepStrictEqual(model.days[0].commits, [
-    { order: 3, title: "p：w1", tag: "", noiseKind: null },
+    { order: 3, title: "p：w1", subject: "w1", tag: "", noiseKind: null },
   ]);
   assert.deepStrictEqual(model.days[1].notes, [{ order: 1, content: "n2" }]);
   assert.deepStrictEqual(model.days[1].commits, [
-    { order: 4, title: "p：w2", tag: "", noiseKind: null },
+    { order: 4, title: "p：w2", subject: "w2", tag: "", noiseKind: null },
   ]);
   assert.deepStrictEqual(model.stats, {
     noteCount: 2,
@@ -163,6 +163,24 @@ test("buildReportModel 保留 tag 与 noiseKind 编码", () => {
   assert.strictEqual(model.days[0].commits[0].noiseKind, null);
   assert.strictEqual(model.days[0].commits[1].tag, "merge-conflict");
   assert.strictEqual(model.days[0].commits[1].noiseKind, "snapshot");
+});
+
+test("buildReportModel 空主题提交进入模型，title 为「p：」且 subject 保持空串", () => {
+  const model = buildReportModel({
+    period: PERIOD,
+    projects: [
+      {
+        name: "p",
+        commits: [commit({ hash: "h1", subject: "", committerDate: "2026-12-15T12:00:00+08:00" })],
+      },
+    ],
+  });
+
+  assert.deepStrictEqual(model.days[0].commits, [
+    { order: 1, title: "p：", subject: "", tag: "", noiseKind: null },
+  ]);
+  assert.strictEqual(model.events[0].subject, "");
+  assert.strictEqual(model.events[0].title, "p：");
 });
 
 test("buildReportModel 跳过无法解析的提交时间", () => {

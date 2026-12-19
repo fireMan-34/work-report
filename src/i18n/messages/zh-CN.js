@@ -124,6 +124,7 @@ module.exports = {
   "report.foldedHint": {
     other: "已折叠 {count} 条噪音：{summary}（用 work-report report --show-noise 查看）",
   },
+  "report.subject.empty": "（无主题）",
   "report.emptyToday": "今日暂无工作记录",
   "report.emptyRange": "{range} 暂无工作记录",
   "report.emptyNextStep":

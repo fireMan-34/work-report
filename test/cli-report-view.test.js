@@ -230,6 +230,104 @@ test("--view 非法值输出到 stderr 并退出 2", () => {
   }
 });
 
+function prepareEmptySubject() {
+  const dir = support.createSandbox();
+  support.initGitRepo(dir, { remote: REMOTE });
+  support.commitEmptySubject(dir, "a.txt", "2026-12-16T10:00:00+08:00");
+  support.runCli(dir, ["git", "add"]);
+  return dir;
+}
+
+test("真实空主题提交在三种视图中可识别，--show-noise 与 --no-classify 不改变结果", () => {
+  const dir = prepareEmptySubject();
+  try {
+    const plainArgs = ["report", "2026-12-16", "--view", "plain", "--stdout"];
+    const plain = support.runCli(dir, plainArgs);
+    assert.strictEqual(plain.status, 0, plain.stderr);
+    assert.strictEqual(
+      plain.stdout,
+      "2026-12-16 工作日报\r\n【2026-12-16】\r\n1. work-report：（无主题）\r\n",
+    );
+
+    const im = support.runCli(dir, ["report", "2026-12-16", "--view", "im", "--stdout"]);
+    assert.strictEqual(im.status, 0, im.stderr);
+    assert.strictEqual(im.stdout, "12-16 工作日报\r\n- [work-report] （无主题）\r\n");
+
+    const weekly = support.runCli(dir, ["report", "2026-12-16", "--view", "weekly", "--stdout"]);
+    assert.strictEqual(weekly.status, 0, weekly.stderr);
+    assert.strictEqual(
+      weekly.stdout,
+      "2026-12-16 工作日报\r\n" +
+        "共 1 天有记录：0 条笔记，1 条提交\r\n" +
+        "12-16 周三\r\n" +
+        "1. （无主题）\r\n",
+    );
+
+    const shown = support.runCli(dir, [...plainArgs, "--show-noise"]);
+    assert.strictEqual(shown.status, 0, shown.stderr);
+    assert.strictEqual(shown.stdout, plain.stdout);
+    assert.strictEqual(shown.stderr, "");
+
+    const raw = support.runCli(dir, [...plainArgs, "--no-classify"]);
+    assert.strictEqual(raw.status, 0, raw.stderr);
+    assert.strictEqual(raw.stdout, plain.stdout);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("--lang en 下空主题占位在三种视图中为（No subject）", () => {
+  const dir = prepareEmptySubject();
+  try {
+    const plain = support.runCli(dir, [
+      "report",
+      "2026-12-16",
+      "--view",
+      "plain",
+      "--stdout",
+      "--lang",
+      "en",
+    ]);
+    assert.strictEqual(plain.status, 0, plain.stderr);
+    assert.strictEqual(
+      plain.stdout,
+      "2026-12-16 Daily Report\r\n[2026-12-16]\r\n1. work-report：（No subject）\r\n",
+    );
+
+    const im = support.runCli(dir, [
+      "report",
+      "2026-12-16",
+      "--view",
+      "im",
+      "--stdout",
+      "--lang",
+      "en",
+    ]);
+    assert.strictEqual(im.status, 0, im.stderr);
+    assert.strictEqual(im.stdout, "12-16 Daily Report\r\n- [work-report] （No subject）\r\n");
+
+    const weekly = support.runCli(dir, [
+      "report",
+      "2026-12-16",
+      "--view",
+      "weekly",
+      "--stdout",
+      "--lang",
+      "en",
+    ]);
+    assert.strictEqual(weekly.status, 0, weekly.stderr);
+    assert.strictEqual(
+      weekly.stdout,
+      "2026-12-16 Daily Report\r\n" +
+        "1 day with records: 0 notes, 1 commit\r\n" +
+        "12-16 Wed\r\n" +
+        "1. （No subject）\r\n",
+    );
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
 test("--lang en 下 im 与 weekly 文案完整", () => {
   const dir = prepareTimeline();
   try {

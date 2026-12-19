@@ -1,6 +1,6 @@
 {
   "name": "@fireman34/work-report",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "全局工作记录工具：Git追踪+工作笔记+日报生成",
   "main": "index.js",
   "bin": {

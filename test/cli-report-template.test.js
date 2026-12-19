@@ -8,6 +8,7 @@ const support = require("./support");
 
 const REMOTE = "https://github.com/fireMan-34/work-report.git";
 const RANGE = "2026-12-15..2026-12-16";
+const RANGE_DAY = "2026-12-15..2026-12-15";
 const DOCUMENT_TEMPLATE = [
   "{{!@version 2}}",
   "{{period.startDate}} notes={{stats.noteCount}} commits={{stats.commitCount}}",
@@ -843,6 +844,61 @@ test("json/yaml 跳过正文静态校验：路径问题只提示且退 0，text 
       support.runCli(dir, ["report", RANGE, "--template", "typo", "--format", "json"]).stdout,
     );
     assert.deepStrictEqual(Object.keys(data), ["templateName", "templateVersion"]);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+function prepareEmptySubjectTemplateRepo() {
+  const dir = support.createSandbox();
+  support.initGitRepo(dir, { author: "Alice", email: "alice@example.com", remote: REMOTE });
+  support.commitEmptySubject(dir, "a.txt", "2026-12-15T09:00:00+08:00");
+  support.runCli(dir, ["git", "add"]);
+  return dir;
+}
+
+test("内置 daily/standup 为空主题提交补占位文案", () => {
+  const dir = prepareEmptySubjectTemplateRepo();
+  try {
+    const daily = support.runCli(dir, ["report", RANGE_DAY, "--template", "daily", "--stdout"]);
+    assert.strictEqual(daily.status, 0, daily.stderr);
+    assert.strictEqual(
+      daily.stdout,
+      "工作日报 2026-12-15\n\n## 2026-12-15\n\n- work-report：（无主题）\n\n\n\n",
+    );
+
+    const standup = support.runCli(dir, [
+      "report",
+      RANGE_DAY,
+      "--template",
+      "standup",
+      "--stdout",
+    ]);
+    assert.strictEqual(standup.status, 0, standup.stderr);
+    assert.strictEqual(
+      standup.stdout,
+      "站会速览 2026-12-15 ~ 2026-12-15\n\n2026-12-15\n\n- （无主题）\n\n\n\n",
+    );
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("自定义模板 {{subject}} 空主题不兜底，validate daily 仍退 0", () => {
+  const dir = prepareEmptySubjectTemplateRepo();
+  try {
+    writeProjectTemplate(
+      dir,
+      "custom",
+      "{{!@version 1}}\n{{#each days}}{{#each items}}- {{subject}}\n{{/each}}{{/each}}",
+    );
+    const custom = support.runCli(dir, ["report", RANGE_DAY, "--template", "custom", "--stdout"]);
+    assert.strictEqual(custom.status, 0, custom.stderr);
+    assert.strictEqual(custom.stdout, "- \n");
+
+    const validate = support.runCli(dir, ["report", "template", "validate", "daily"]);
+    assert.strictEqual(validate.status, 0, validate.stderr);
+    assert.ok(validate.stdout.includes("模板校验通过"), validate.stdout);
   } finally {
     support.cleanup(dir);
   }

@@ -4,7 +4,7 @@
 {{#each days}}
 {{date}}
 {{#each items}}
-- {{#if content}}{{content}}{{/if}}{{#if subject}}{{subject}}{{/if}}
+- {{#if content}}{{content}}{{/if}}{{#if project}}{{#if subject}}{{subject}}{{else}}{{#i18n "report.subject.empty"}}{{/if}}{{/if}}
 {{/each}}
 {{/each}}
 {{else}}没有可汇报的内容

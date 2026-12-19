@@ -1,5 +1,11 @@
 // plain 视图：把模型直接投影成 render.js 的入参，不排序、不重排采集顺序
-const { foldedHint, foldedSummary, noiseLabel, tagLabel } = require("./labels");
+const {
+  foldedHint,
+  foldedSummary,
+  noiseLabel,
+  subjectPlaceholder,
+  tagLabel,
+} = require("./labels");
 
 function commitSuffix(commit) {
   if (commit.tag) return `（${tagLabel(commit.tag)}）`;
@@ -8,7 +14,7 @@ function commitSuffix(commit) {
 }
 
 function commitText(commit) {
-  return `${commit.title}${commitSuffix(commit)}`;
+  return `${commit.title}${subjectPlaceholder(commit)}${commitSuffix(commit)}`;
 }
 
 function findDay(model, date) {
