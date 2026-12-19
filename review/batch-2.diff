@@ -1,0 +1,113 @@
+diff --git a/README.md b/README.md
+index 9f831e5..b071841 100644
+--- a/README.md
++++ b/README.md
+@@ -266,6 +266,8 @@ work-report report --template standup --format yaml --no-clipboard
+ | `{{#i18n "key" name=path}}` | 引用 i18n 文案，自闭合；自然语言必须走 i18n 键，不能硬编码 |
+ | `{{! 注释 }}` / `{{!@version 1}}` / `{{!@description …}}` | 注释与文件头元数据 |
+ 
++内置 `daily` / `standup` 模板已处理空主题：提交主题为空时分别输出 `项目：（无主题）` 与 `（无主题）`；自定义模板输出由正文决定，`{{subject}}` 仍为空串，不自动兜底。
++
+ 失败一律报错、不退让：模板不存在退 5；静态校验失败退 6；渲染期诊断退 7；模板文件读写与数据层错误同为退 3；`--json` 与 `--template`、`--view` 与 `--template` 互斥，退 2；显式 `--format` 但无 `--template` 也退 2。非交互环境删除模板未加 `--yes` 退 2；`edit` 中编辑器非零退出（含 `:cq`、Ctrl-C 之外的取消）视为放弃：不落盘、原模板不变、草稿保留并提示路径、退 0，真正收到 SIGINT 仍为 130。
+ 
+ `--format json|yaml` 跳过正文静态校验：路径、类型与 i18n 问题只在 stderr 提示，退出码不变；语法与元数据错误仍退 6。`template validate` 与 `--format text` 始终做完整正文校验。
+diff --git a/src/templates/daily.tmpl b/src/templates/daily.tmpl
+index b29bfb0..1d7a3e1 100644
+--- a/src/templates/daily.tmpl
++++ b/src/templates/daily.tmpl
+@@ -4,7 +4,7 @@
+ {{#each days}}
+ ## {{date}}
+ {{#each items}}
+-- {{#if content}}{{content}}{{/if}}{{#if subject}}{{project}}：{{subject}}{{/if}}
++- {{#if content}}{{content}}{{/if}}{{#if project}}{{#if subject}}{{project}}：{{subject}}{{else}}{{project}}：{{#i18n "report.subject.empty"}}{{/if}}{{/if}}
+ {{/each}}
+ {{/each}}
+ {{else}}暂无工作记录
+diff --git a/src/templates/standup.tmpl b/src/templates/standup.tmpl
+index eda515c..ab051bb 100644
+--- a/src/templates/standup.tmpl
++++ b/src/templates/standup.tmpl
+@@ -4,7 +4,7 @@
+ {{#each days}}
+ {{date}}
+ {{#each items}}
+-- {{#if content}}{{content}}{{/if}}{{#if subject}}{{subject}}{{/if}}
++- {{#if content}}{{content}}{{/if}}{{#if project}}{{#if subject}}{{subject}}{{else}}{{#i18n "report.subject.empty"}}{{/if}}{{/if}}
+ {{/each}}
+ {{/each}}
+ {{else}}没有可汇报的内容
+diff --git a/test/cli-report-template.test.js b/test/cli-report-template.test.js
+index 526b59d..af5a53d 100644
+--- a/test/cli-report-template.test.js
++++ b/test/cli-report-template.test.js
+@@ -8,6 +8,7 @@ const support = require("./support");
+ 
+ const REMOTE = "https://github.com/fireMan-34/work-report.git";
+ const RANGE = "2026-12-15..2026-12-16";
++const RANGE_DAY = "2026-12-15..2026-12-15";
+ const DOCUMENT_TEMPLATE = [
+   "{{!@version 2}}",
+   "{{period.startDate}} notes={{stats.noteCount}} commits={{stats.commitCount}}",
+@@ -848,6 +849,61 @@ test("json/yaml 跳过正文静态校验：路径问题只提示且退 0，text
+   }
+ });
+ 
++function prepareEmptySubjectTemplateRepo() {
++  const dir = support.createSandbox();
++  support.initGitRepo(dir, { author: "Alice", email: "alice@example.com", remote: REMOTE });
++  support.commitEmptySubject(dir, "a.txt", "2026-12-15T09:00:00+08:00");
++  support.runCli(dir, ["git", "add"]);
++  return dir;
++}
++
++test("内置 daily/standup 为空主题提交补占位文案", () => {
++  const dir = prepareEmptySubjectTemplateRepo();
++  try {
++    const daily = support.runCli(dir, ["report", RANGE_DAY, "--template", "daily", "--stdout"]);
++    assert.strictEqual(daily.status, 0, daily.stderr);
++    assert.strictEqual(
++      daily.stdout,
++      "工作日报 2026-12-15\n\n## 2026-12-15\n\n- work-report：（无主题）\n\n\n\n",
++    );
++
++    const standup = support.runCli(dir, [
++      "report",
++      RANGE_DAY,
++      "--template",
++      "standup",
++      "--stdout",
++    ]);
++    assert.strictEqual(standup.status, 0, standup.stderr);
++    assert.strictEqual(
++      standup.stdout,
++      "站会速览 2026-12-15 ~ 2026-12-15\n\n2026-12-15\n\n- （无主题）\n\n\n\n",
++    );
++  } finally {
++    support.cleanup(dir);
++  }
++});
++
++test("自定义模板 {{subject}} 空主题不兜底，validate daily 仍退 0", () => {
++  const dir = prepareEmptySubjectTemplateRepo();
++  try {
++    writeProjectTemplate(
++      dir,
++      "custom",
++      "{{!@version 1}}\n{{#each days}}{{#each items}}- {{subject}}\n{{/each}}{{/each}}",
++    );
++    const custom = support.runCli(dir, ["report", RANGE_DAY, "--template", "custom", "--stdout"]);
++    assert.strictEqual(custom.status, 0, custom.stderr);
++    assert.strictEqual(custom.stdout, "- \n");
++
++    const validate = support.runCli(dir, ["report", "template", "validate", "daily"]);
++    assert.strictEqual(validate.status, 0, validate.stderr);
++    assert.ok(validate.stdout.includes("模板校验通过"), validate.stdout);
++  } finally {
++    support.cleanup(dir);
++  }
++});
++
+ test("loadValidatedTemplate 同一缓存按 checkBody 过滤，text/json 不串扰", () => {
+   const { createTemplate } = require("../src/infra/templates");
+   const { loadValidatedTemplate } = require("../src/cli/commands/report-template");

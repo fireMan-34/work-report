@@ -1,0 +1,596 @@
+diff --git a/README.md b/README.md
+index 4a408ff..9f831e5 100644
+--- a/README.md
++++ b/README.md
+@@ -174,6 +174,8 @@ work-report report --since 2026-12-01 --until 2026-12-07
+ | `im` | 全局时间线，按笔记/提交时间升序排列，无编号；笔记行为 `- 内容`，提交行为 `- [项目] 内容（标签）` |
+ | `weekly` | 按天分段（`MM-DD 周X`），每天从 1 重新编号；首行为区间标题，第二行为摘要 `共 N 天有记录：N 条笔记，N 条提交` |
+ 
++冻结例外：仅空主题提交会在 `plain` / `im` / `weekly` 中补「（无主题）」占位；非空主题路径逐字节不变，行为由新增的空主题 golden 锁定。
++
+ ```bash
+ work-report report week --view im
+ work-report report week --view weekly --stdout --no-clipboard
+diff --git a/src/domain/report-model.js b/src/domain/report-model.js
+index 34be100..468368f 100644
+--- a/src/domain/report-model.js
++++ b/src/domain/report-model.js
+@@ -89,6 +89,7 @@ function buildReportModel(facts = {}) {
+       dayOf(parsed.key).commits.push({
+         order,
+         title,
++        subject: commit.subject,
+         tag: commit.tag || "",
+         noiseKind: commit.noiseKind || null,
+       });
+diff --git a/src/domain/views/im.js b/src/domain/views/im.js
+index 02243df..bede433 100644
+--- a/src/domain/views/im.js
++++ b/src/domain/views/im.js
+@@ -1,6 +1,11 @@
+ // im 视图：全局时间线，无编号，笔记先于同时刻的提交
+ const { NEXT_LINE } = require("../../../constants");
+-const { commitSuffix, imDayTitle, imRangeTitle } = require("./labels");
++const {
++  commitSuffix,
++  imDayTitle,
++  imRangeTitle,
++  subjectPlaceholder,
++} = require("./labels");
+ 
+ function isSingleDay(period) {
+   return !period.endDate || period.endDate === period.startDate;
+@@ -20,7 +25,7 @@ function compareTimeline(a, b) {
+ 
+ function lineOf(event) {
+   if (event.kind === "note") return `- ${event.content}`;
+-  return `- [${event.project}] ${event.subject}${commitSuffix(event)}`;
++  return `- [${event.project}] ${event.subject}${subjectPlaceholder(event)}${commitSuffix(event)}`;
+ }
+ 
+ function renderIm(model) {
+diff --git a/src/domain/views/labels.js b/src/domain/views/labels.js
+index 053880c..96d9398 100644
+--- a/src/domain/views/labels.js
++++ b/src/domain/views/labels.js
+@@ -29,6 +29,12 @@ function commitSuffix(commit) {
+   return "";
+ }
+ 
++// 空主题提交补占位；标签或噪音已能说明来源时不再叠加
++function subjectPlaceholder(commit) {
++  if (commit.subject !== "" || commit.tag || commit.noiseKind) return "";
++  return t("report.subject.empty");
++}
++
+ function imDayTitle(dateKey) {
+   return t("report.im.title.day", { date: dateKey.slice(5) });
+ }
+@@ -61,6 +67,7 @@ exports.foldedSummary = foldedSummary;
+ exports.imDayTitle = imDayTitle;
+ exports.imRangeTitle = imRangeTitle;
+ exports.noiseLabel = noiseLabel;
++exports.subjectPlaceholder = subjectPlaceholder;
+ exports.tagLabel = tagLabel;
+ exports.weekdayLabel = weekdayLabel;
+ exports.weeklySummary = weeklySummary;
+diff --git a/src/domain/views/plain.js b/src/domain/views/plain.js
+index 9e2dbe4..7c92c21 100644
+--- a/src/domain/views/plain.js
++++ b/src/domain/views/plain.js
+@@ -1,5 +1,11 @@
+ // plain 视图：把模型直接投影成 render.js 的入参，不排序、不重排采集顺序
+-const { foldedHint, foldedSummary, noiseLabel, tagLabel } = require("./labels");
++const {
++  foldedHint,
++  foldedSummary,
++  noiseLabel,
++  subjectPlaceholder,
++  tagLabel,
++} = require("./labels");
+ 
+ function commitSuffix(commit) {
+   if (commit.tag) return `（${tagLabel(commit.tag)}）`;
+@@ -8,7 +14,7 @@ function commitSuffix(commit) {
+ }
+ 
+ function commitText(commit) {
+-  return `${commit.title}${commitSuffix(commit)}`;
++  return `${commit.title}${subjectPlaceholder(commit)}${commitSuffix(commit)}`;
+ }
+ 
+ function findDay(model, date) {
+diff --git a/src/domain/views/weekly.js b/src/domain/views/weekly.js
+index 2af17be..d092509 100644
+--- a/src/domain/views/weekly.js
++++ b/src/domain/views/weekly.js
+@@ -1,6 +1,11 @@
+ // weekly 视图：按天分段，每天从 1 重新编号，段内笔记先于提交
+ const { NEXT_LINE } = require("../../../constants");
+-const { commitSuffix, weekdayLabel, weeklySummary } = require("./labels");
++const {
++  commitSuffix,
++  subjectPlaceholder,
++  weekdayLabel,
++  weeklySummary,
++} = require("./labels");
+ 
+ function compareCommits(a, b) {
+   return a.at !== b.at ? a.at - b.at : a.order - b.order;
+@@ -29,7 +34,7 @@ function renderWeekly({ model, title }) {
+     }
+     for (const commit of commits) {
+       index += 1;
+-      lines.push(`${index}. ${commit.subject}${commitSuffix(commit)}`);
++      lines.push(`${index}. ${commit.subject}${subjectPlaceholder(commit)}${commitSuffix(commit)}`);
+     }
+   }
+ 
+diff --git a/src/i18n/messages/en.js b/src/i18n/messages/en.js
+index 0780b6d..15d155b 100644
+--- a/src/i18n/messages/en.js
++++ b/src/i18n/messages/en.js
+@@ -130,6 +130,7 @@ module.exports = {
+     one: "Folded {count} noise item: {summary} (use work-report report --show-noise to view)",
+     other: "Folded {count} noise items: {summary} (use work-report report --show-noise to view)",
+   },
++  "report.subject.empty": "（No subject）",
+   "report.emptyToday": "No work records for today",
+   "report.emptyRange": "No work records for {range}",
+   "report.emptyNextStep":
+diff --git a/src/i18n/messages/zh-CN.js b/src/i18n/messages/zh-CN.js
+index c212b03..663ebc8 100644
+--- a/src/i18n/messages/zh-CN.js
++++ b/src/i18n/messages/zh-CN.js
+@@ -124,6 +124,7 @@ module.exports = {
+   "report.foldedHint": {
+     other: "已折叠 {count} 条噪音：{summary}（用 work-report report --show-noise 查看）",
+   },
++  "report.subject.empty": "（无主题）",
+   "report.emptyToday": "今日暂无工作记录",
+   "report.emptyRange": "{range} 暂无工作记录",
+   "report.emptyNextStep":
+diff --git a/test/cli-report-json.test.js b/test/cli-report-json.test.js
+index 69568d7..3855a50 100644
+--- a/test/cli-report-json.test.js
++++ b/test/cli-report-json.test.js
+@@ -145,6 +145,64 @@ test("report --json 把警告文本写到 stderr，stdout 仍可解析", () => {
+   }
+ });
+ 
++test("report --json 空主题提交 subject 为空串，噪声音义与键集不变", () => {
++  const dir = support.createSandbox();
++  try {
++    support.initGitRepo(dir, { author: "Alice", email: "alice@example.com", remote: REMOTE });
++    support.commitEmptySubject(dir, "empty-subject.txt", "2026-12-16T10:00:00+08:00");
++    support.runCli(dir, ["git", "add"]);
++
++    const result = support.runCli(dir, ["report", "2026-12-16", "--json"]);
++    assert.strictEqual(result.status, 0, result.stderr);
++    assert.strictEqual(result.stderr, "");
++
++    const json = JSON.parse(result.stdout);
++    assert.deepStrictEqual(Object.keys(json), [
++      "schemaVersion",
++      "period",
++      "identity",
++      "projects",
++      "days",
++      "stats",
++      "warnings",
++      "degraded",
++    ]);
++    assert.strictEqual(json.schemaVersion, 1);
++
++    const items = json.days.flatMap((day) => day.items);
++    assert.strictEqual(items.length, 1);
++    assert.strictEqual(items[0].subject, "");
++    assert.strictEqual(items[0].noise, null);
++    assert.strictEqual(items[0].tag, "");
++    assert.deepStrictEqual(Object.keys(items[0]), [
++      "type",
++      "order",
++      "at",
++      "hash",
++      "project",
++      "subject",
++      "tag",
++      "noise",
++    ]);
++    assert.strictEqual(json.stats.noiseCount, 0);
++    assert.strictEqual(json.stats.commitCount, 1);
++
++    const shown = support.runCli(dir, ["report", "2026-12-16", "--json", "--show-noise"]);
++    assert.strictEqual(shown.status, 0, shown.stderr);
++    assert.strictEqual(shown.stdout, result.stdout);
++
++    const raw = support.runCli(dir, ["report", "2026-12-16", "--json", "--no-classify"]);
++    assert.strictEqual(raw.status, 0, raw.stderr);
++    assert.strictEqual(raw.stdout, result.stdout);
++
++    const english = support.runCli(dir, ["report", "2026-12-16", "--json", "--lang", "en"]);
++    assert.strictEqual(english.status, 0, english.stderr);
++    assert.strictEqual(english.stdout, result.stdout);
++  } finally {
++    support.cleanup(dir);
++  }
++});
++
+ test("report --json 与 --view 互斥，退出码 2", () => {
+   const dir = support.createSandbox();
+   try {
+diff --git a/test/cli-report-view.test.js b/test/cli-report-view.test.js
+index ff53816..12a3813 100644
+--- a/test/cli-report-view.test.js
++++ b/test/cli-report-view.test.js
+@@ -230,6 +230,104 @@ test("--view 非法值输出到 stderr 并退出 2", () => {
+   }
+ });
+ 
++function prepareEmptySubject() {
++  const dir = support.createSandbox();
++  support.initGitRepo(dir, { remote: REMOTE });
++  support.commitEmptySubject(dir, "a.txt", "2026-12-16T10:00:00+08:00");
++  support.runCli(dir, ["git", "add"]);
++  return dir;
++}
++
++test("真实空主题提交在三种视图中可识别，--show-noise 与 --no-classify 不改变结果", () => {
++  const dir = prepareEmptySubject();
++  try {
++    const plainArgs = ["report", "2026-12-16", "--view", "plain", "--stdout"];
++    const plain = support.runCli(dir, plainArgs);
++    assert.strictEqual(plain.status, 0, plain.stderr);
++    assert.strictEqual(
++      plain.stdout,
++      "2026-12-16 工作日报\r\n【2026-12-16】\r\n1. work-report：（无主题）\r\n",
++    );
++
++    const im = support.runCli(dir, ["report", "2026-12-16", "--view", "im", "--stdout"]);
++    assert.strictEqual(im.status, 0, im.stderr);
++    assert.strictEqual(im.stdout, "12-16 工作日报\r\n- [work-report] （无主题）\r\n");
++
++    const weekly = support.runCli(dir, ["report", "2026-12-16", "--view", "weekly", "--stdout"]);
++    assert.strictEqual(weekly.status, 0, weekly.stderr);
++    assert.strictEqual(
++      weekly.stdout,
++      "2026-12-16 工作日报\r\n" +
++        "共 1 天有记录：0 条笔记，1 条提交\r\n" +
++        "12-16 周三\r\n" +
++        "1. （无主题）\r\n",
++    );
++
++    const shown = support.runCli(dir, [...plainArgs, "--show-noise"]);
++    assert.strictEqual(shown.status, 0, shown.stderr);
++    assert.strictEqual(shown.stdout, plain.stdout);
++    assert.strictEqual(shown.stderr, "");
++
++    const raw = support.runCli(dir, [...plainArgs, "--no-classify"]);
++    assert.strictEqual(raw.status, 0, raw.stderr);
++    assert.strictEqual(raw.stdout, plain.stdout);
++  } finally {
++    support.cleanup(dir);
++  }
++});
++
++test("--lang en 下空主题占位在三种视图中为（No subject）", () => {
++  const dir = prepareEmptySubject();
++  try {
++    const plain = support.runCli(dir, [
++      "report",
++      "2026-12-16",
++      "--view",
++      "plain",
++      "--stdout",
++      "--lang",
++      "en",
++    ]);
++    assert.strictEqual(plain.status, 0, plain.stderr);
++    assert.strictEqual(
++      plain.stdout,
++      "2026-12-16 Daily Report\r\n[2026-12-16]\r\n1. work-report：（No subject）\r\n",
++    );
++
++    const im = support.runCli(dir, [
++      "report",
++      "2026-12-16",
++      "--view",
++      "im",
++      "--stdout",
++      "--lang",
++      "en",
++    ]);
++    assert.strictEqual(im.status, 0, im.stderr);
++    assert.strictEqual(im.stdout, "12-16 Daily Report\r\n- [work-report] （No subject）\r\n");
++
++    const weekly = support.runCli(dir, [
++      "report",
++      "2026-12-16",
++      "--view",
++      "weekly",
++      "--stdout",
++      "--lang",
++      "en",
++    ]);
++    assert.strictEqual(weekly.status, 0, weekly.stderr);
++    assert.strictEqual(
++      weekly.stdout,
++      "2026-12-16 Daily Report\r\n" +
++        "1 day with records: 0 notes, 1 commit\r\n" +
++        "12-16 Wed\r\n" +
++        "1. （No subject）\r\n",
++    );
++  } finally {
++    support.cleanup(dir);
++  }
++});
++
+ test("--lang en 下 im 与 weekly 文案完整", () => {
+   const dir = prepareTimeline();
+   try {
+diff --git a/test/report-json.test.js b/test/report-json.test.js
+index 3e9b494..7e81b7f 100644
+--- a/test/report-json.test.js
++++ b/test/report-json.test.js
+@@ -188,6 +188,68 @@ test("buildReportJson 统计与警告使用稳定编码", () => {
+   ]);
+ });
+ 
++test("空主题提交在 JSON 中 subject 为空串，噪声音义与键集不变", () => {
++  const model = buildReportModel({
++    period: PERIOD,
++    projects: [
++      {
++        name: "p",
++        commits: [
++          {
++            hash: "h1",
++            subject: "",
++            committerDate: "2026-12-15T09:00:00+08:00",
++            tag: "",
++            noiseKind: null,
++          },
++          {
++            hash: "h2",
++            subject: "",
++            committerDate: "2026-12-16T10:00:00+08:00",
++            tag: "",
++            noiseKind: "empty",
++          },
++        ],
++      },
++    ],
++    folded: [{ kind: "empty" }],
++  });
++
++  const json = buildReportJson({ model, data: DATA, projects: PROJECTS });
++  const items = json.days.flatMap((day) => day.items);
++  assert.deepStrictEqual(
++    items.map((item) => [item.subject, item.noise]),
++    [
++      ["", null],
++      ["", "empty"],
++    ],
++  );
++  assert.deepStrictEqual(Object.keys(items[0]), [
++    "type",
++    "order",
++    "at",
++    "hash",
++    "project",
++    "subject",
++    "tag",
++    "noise",
++  ]);
++  assert.strictEqual(json.stats.noiseCount, 1);
++
++  const before = i18n.getLocale();
++  try {
++    i18n.setLocale("zh-CN");
++    const zh = JSON.stringify(buildReportJson({ model, data: DATA, projects: PROJECTS }));
++    i18n.setLocale("en");
++    const en = JSON.stringify(buildReportJson({ model, data: DATA, projects: PROJECTS }));
++
++    assert.strictEqual(zh, en);
++    assert.ok(!/[\u3400-\u9fff]/.test(zh), zh);
++  } finally {
++    i18n.setLocale(before);
++  }
++});
++
+ test("buildReportJson 与 locale 无关且不含本地化字符串", () => {
+   const before = i18n.getLocale();
+   try {
+diff --git a/test/report-model.test.js b/test/report-model.test.js
+index 58cb5af..fe2c740 100644
+--- a/test/report-model.test.js
++++ b/test/report-model.test.js
+@@ -65,11 +65,11 @@ test("buildReportModel 只保留区间内日期并按日期升序分组", () =>
+   );
+   assert.deepStrictEqual(model.days[0].notes, [{ order: 2, content: "n1" }]);
+   assert.deepStrictEqual(model.days[0].commits, [
+-    { order: 3, title: "p：w1", tag: "", noiseKind: null },
++    { order: 3, title: "p：w1", subject: "w1", tag: "", noiseKind: null },
+   ]);
+   assert.deepStrictEqual(model.days[1].notes, [{ order: 1, content: "n2" }]);
+   assert.deepStrictEqual(model.days[1].commits, [
+-    { order: 4, title: "p：w2", tag: "", noiseKind: null },
++    { order: 4, title: "p：w2", subject: "w2", tag: "", noiseKind: null },
+   ]);
+   assert.deepStrictEqual(model.stats, {
+     noteCount: 2,
+@@ -165,6 +165,24 @@ test("buildReportModel 保留 tag 与 noiseKind 编码", () => {
+   assert.strictEqual(model.days[0].commits[1].noiseKind, "snapshot");
+ });
+ 
++test("buildReportModel 空主题提交进入模型，title 为「p：」且 subject 保持空串", () => {
++  const model = buildReportModel({
++    period: PERIOD,
++    projects: [
++      {
++        name: "p",
++        commits: [commit({ hash: "h1", subject: "", committerDate: "2026-12-15T12:00:00+08:00" })],
++      },
++    ],
++  });
++
++  assert.deepStrictEqual(model.days[0].commits, [
++    { order: 1, title: "p：", subject: "", tag: "", noiseKind: null },
++  ]);
++  assert.strictEqual(model.events[0].subject, "");
++  assert.strictEqual(model.events[0].title, "p：");
++});
++
+ test("buildReportModel 跳过无法解析的提交时间", () => {
+   const model = buildReportModel({
+     period: PERIOD,
+diff --git a/test/report-views.test.js b/test/report-views.test.js
+index 90496e2..b110d26 100644
+--- a/test/report-views.test.js
++++ b/test/report-views.test.js
+@@ -10,6 +10,7 @@ const {
+ } = require("../src/domain/views/plain");
+ const { buildReportModel } = require("../src/domain/report-model");
+ const { renderIm } = require("../src/domain/views/im");
++const { renderWeekly } = require("../src/domain/views/weekly");
+ const { weeklySummary } = require("../src/domain/views/labels");
+ const { getLocale, setLocale } = require("../src/i18n");
+ const support = require("./support");
+@@ -399,6 +400,108 @@ test("默认 report 保留明天的提交，指定今天时不包含", () => {
+   }
+ });
+ 
++test("plain 空主题：单日与区间提交补「（无主题）」占位", () => {
++  const single = modelOf({
++    period: DAY_PERIOD,
++    days: [
++      day(
++        "2026-12-15",
++        [],
++        [{ order: 1, title: "p：", subject: "", tag: "", noiseKind: null }],
++      ),
++    ],
++  });
++  assert.strictEqual(renderReport(toDailyReportInput(single)), "1. p：（无主题）\r\n");
++
++  const range = modelOf({
++    period: { kind: "range", startDate: "2026-12-15", endDate: "2026-12-17", days: 3 },
++    days: [
++      day(
++        "2026-12-15",
++        [{ order: 1, content: "n1" }],
++        [{ order: 2, title: "p：", subject: "", tag: "", noiseKind: null }],
++      ),
++      day("2026-12-17", [], [{ order: 3, title: "q：", subject: "", tag: "", noiseKind: null }]),
++    ],
++  });
++  assert.strictEqual(
++    renderRangeReport(toRangeReportInput(range, "T")),
++    "T\r\n【2026-12-15】\r\n1. n1\r\n2. p：（无主题）\r\n【2026-12-17】\r\n1. q：（无主题）\r\n",
++  );
++});
++
++test("plain 空主题：合并与空提交只输出既有标签，不叠加占位", () => {
++  const merged = modelOf({
++    period: DAY_PERIOD,
++    days: [
++      day(
++        "2026-12-15",
++        [],
++        [{ order: 1, title: "p：", subject: "", tag: "merge", noiseKind: null }],
++      ),
++    ],
++  });
++  assert.strictEqual(renderReport(toDailyReportInput(merged)), "1. p：（合并）\r\n");
++
++  const empty = modelOf({
++    period: DAY_PERIOD,
++    days: [
++      day(
++        "2026-12-15",
++        [],
++        [{ order: 1, title: "p：", subject: "", tag: "", noiseKind: "empty" }],
++      ),
++    ],
++  });
++  assert.strictEqual(renderReport(toDailyReportInput(empty)), "1. p：（空提交）\r\n");
++});
++
++test("plain 空主题：en 占位为（No subject）", () => {
++  const previous = getLocale();
++  try {
++    setLocale("en");
++    const model = modelOf({
++      period: DAY_PERIOD,
++      days: [
++        day(
++          "2026-12-15",
++          [],
++          [{ order: 1, title: "p：", subject: "", tag: "", noiseKind: null }],
++        ),
++      ],
++    });
++    assert.strictEqual(renderReport(toDailyReportInput(model)), "1. p：（No subject）\r\n");
++  } finally {
++    setLocale(previous);
++  }
++});
++
++test("im 与 weekly 空主题：行内补占位", () => {
++  const model = buildReportModel({
++    period: { kind: "day", startDate: "2026-12-15", endDate: "2026-12-15", days: 1 },
++    projects: [
++      {
++        name: "p",
++        commits: [
++          {
++            hash: "h1",
++            subject: "",
++            committerDate: "2026-12-15T10:00:00+08:00",
++            tag: "",
++            noiseKind: null,
++          },
++        ],
++      },
++    ],
++  });
++
++  assert.strictEqual(renderIm(model), "12-15 工作日报\r\n- [p] （无主题）\r\n");
++  assert.strictEqual(
++    renderWeekly({ model, title: "T" }),
++    "T\r\n共 1 天有记录：0 条笔记，1 条提交\r\n12-15 周二\r\n1. （无主题）\r\n",
++  );
++});
++
+ test("report week 输出不变，--view 非法值退出 2", () => {
+   const dir = prepareDaily();
+   try {
+diff --git a/test/support.js b/test/support.js
+index aa2e38d..1194b35 100644
+--- a/test/support.js
++++ b/test/support.js
+@@ -75,6 +75,16 @@ function commit(dir, filename, message, committerDate) {
+   execFileSync("git", ["commit", "-q", "-m", message], { cwd: dir, env });
+ }
+ 
++// 空主题提交：内容照常写入，仅提交消息为空
++function commitEmptySubject(dir, filename, committerDate) {
++  fs.writeFileSync(path.join(dir, filename), "empty-subject\n");
++  execFileSync("git", ["add", filename], { cwd: dir });
++  const env = committerDate
++    ? { ...process.env, GIT_AUTHOR_DATE: committerDate, GIT_COMMITTER_DATE: committerDate }
++    : process.env;
++  execFileSync("git", ["commit", "-q", "--allow-empty-message", "-m", ""], { cwd: dir, env });
++}
++
+ function runCli(dir, args, extraEnv = {}, cwd = dir) {
+   return spawnSync(process.execPath, [path.join(dir, "index.js"), ...args], {
+     cwd,
+@@ -130,6 +140,7 @@ module.exports = {
+   createSandbox,
+   initGitRepo,
+   commit,
++  commitEmptySubject,
+   runCli,
+   readMeta,
+   readBackup,
