@@ -2,8 +2,10 @@
 
 > 全局工作记录工具：Git 追踪 + 工作笔记 + 日报生成
 
-[![Version](https://img.shields.io/badge/version-2.2.0-blue.svg)](https://www.npmjs.com/package/@fireman34/work-report)
+[![Version](https://img.shields.io/badge/version-2.6.0-blue.svg)](https://www.npmjs.com/package/@fireman34/work-report)
 [![CI](https://github.com/fireMan-34/work-report/actions/workflows/ci.yml/badge.svg)](https://github.com/fireMan-34/work-report/actions/workflows/ci.yml)
+
+2.6.0：模板数据新增本地化展示字段与按月分组，模板 JSON 按正文引用裁剪字段，weekly 视图每天从 1 重新编号。
 
 ## 简介
 
