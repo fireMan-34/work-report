@@ -23,12 +23,20 @@ const DOCUMENT_OUTPUT =
   "\n";
 
 // 2.5.0 内置模板的逐字节基线，用于确认新增展示字段不改变旧模板输出
+// 2.8.0 起 note 行改用 i18n 整行键 report.note.line，列表符号仍留在模板字面
 const DAILY_BUILTIN_OUTPUT =
-  "工作日报 2026-12-15\n\n## 2026-12-15\n\n- 梳理测试范围\n\n- work-report：补冒烟测试\n\n\n" +
-  "## 2026-12-16\n\n- 补用例\n\n- work-report：feat: update workspace\n\n\n\n";
+  "工作日报 2026-12-15\n\n## 2026-12-15\n\n- 非代码工作内容：梳理测试范围\n\n- work-report：补冒烟测试\n\n\n" +
+  "## 2026-12-16\n\n- 非代码工作内容：补用例\n\n- work-report：feat: update workspace\n\n\n\n";
 const STANDUP_BUILTIN_OUTPUT =
-  "站会速览 2026-12-15 ~ 2026-12-16\n\n2026-12-15\n\n- 梳理测试范围\n\n- 补冒烟测试\n\n\n" +
-  "2026-12-16\n\n- 补用例\n\n- feat: update workspace\n\n\n\n";
+  "站会速览 2026-12-15 ~ 2026-12-16\n\n2026-12-15\n\n- 非代码工作内容：梳理测试范围\n\n- 补冒烟测试\n\n\n" +
+  "2026-12-16\n\n- 非代码工作内容：补用例\n\n- feat: update workspace\n\n\n\n";
+// 英文基线：标题与提交行保持模板字面，只有 note 行前缀随语言变化
+const DAILY_BUILTIN_OUTPUT_EN =
+  "工作日报 2026-12-15\n\n## 2026-12-15\n\n- Non-code work: 梳理测试范围\n\n- work-report：补冒烟测试\n\n\n" +
+  "## 2026-12-16\n\n- Non-code work: 补用例\n\n- work-report：feat: update workspace\n\n\n\n";
+const STANDUP_BUILTIN_OUTPUT_EN =
+  "站会速览 2026-12-15 ~ 2026-12-16\n\n2026-12-15\n\n- Non-code work: 梳理测试范围\n\n- 补冒烟测试\n\n\n" +
+  "2026-12-16\n\n- Non-code work: 补用例\n\n- feat: update workspace\n\n\n\n";
 
 function projectTemplates(dir) {
   return path.join(dir, ".work-report", "templates");
@@ -484,6 +492,66 @@ test("内置模板渲染逐字节不受新增展示字段影响", () => {
     const standup = support.runCli(dir, ["report", RANGE, "--template", "standup", "--stdout"]);
     assert.strictEqual(standup.status, 0, standup.stderr);
     assert.strictEqual(standup.stdout, STANDUP_BUILTIN_OUTPUT);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("--lang en 时内置模板 note 行用英文前缀，commit 行不变", () => {
+  const dir = prepareTemplateRepo();
+  try {
+    const daily = support.runCli(dir, [
+      "report",
+      RANGE,
+      "--template",
+      "daily",
+      "--stdout",
+      "--lang",
+      "en",
+    ]);
+    assert.strictEqual(daily.status, 0, daily.stderr);
+    assert.strictEqual(daily.stdout, DAILY_BUILTIN_OUTPUT_EN);
+    assert.ok(daily.stdout.includes("- Non-code work: 梳理测试范围\n"), daily.stdout);
+    assert.ok(daily.stdout.includes("- work-report：补冒烟测试\n"), daily.stdout);
+    assert.ok(!daily.stdout.includes("非代码工作内容"), daily.stdout);
+
+    const standup = support.runCli(dir, [
+      "report",
+      RANGE,
+      "--template",
+      "standup",
+      "--stdout",
+      "--lang",
+      "en",
+    ]);
+    assert.strictEqual(standup.status, 0, standup.stderr);
+    assert.strictEqual(standup.stdout, STANDUP_BUILTIN_OUTPUT_EN);
+    assert.ok(standup.stdout.includes("- Non-code work: 补用例\n"), standup.stdout);
+    assert.ok(standup.stdout.includes("- 补冒烟测试\n"), standup.stdout);
+    assert.ok(!standup.stdout.includes("非代码工作内容"), standup.stdout);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("zh-CN 时内置模板 note 行带前缀，commit 行不带前缀", () => {
+  const dir = prepareTemplateRepo();
+  try {
+    const daily = support.runCli(dir, ["report", RANGE, "--template", "daily", "--stdout"]);
+    assert.strictEqual(daily.status, 0, daily.stderr);
+    assert.ok(daily.stdout.includes("- 非代码工作内容：梳理测试范围\n"), daily.stdout);
+    assert.ok(daily.stdout.includes("- 非代码工作内容：补用例\n"), daily.stdout);
+    assert.ok(daily.stdout.includes("- work-report：补冒烟测试\n"), daily.stdout);
+    assert.deepStrictEqual(
+      daily.stdout.split("\n").filter((line) => line.startsWith("- work-report：")),
+      ["- work-report：补冒烟测试", "- work-report：feat: update workspace"],
+    );
+
+    const standup = support.runCli(dir, ["report", RANGE, "--template", "standup", "--stdout"]);
+    assert.strictEqual(standup.status, 0, standup.stderr);
+    assert.ok(standup.stdout.includes("- 非代码工作内容：梳理测试范围\n"), standup.stdout);
+    assert.ok(standup.stdout.includes("- 补冒烟测试\n"), standup.stdout);
+    assert.ok(!standup.stdout.includes("Non-code work"), standup.stdout);
   } finally {
     support.cleanup(dir);
   }
