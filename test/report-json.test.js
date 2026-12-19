@@ -188,6 +188,68 @@ test("buildReportJson 统计与警告使用稳定编码", () => {
   ]);
 });
 
+test("空主题提交在 JSON 中 subject 为空串，噪声音义与键集不变", () => {
+  const model = buildReportModel({
+    period: PERIOD,
+    projects: [
+      {
+        name: "p",
+        commits: [
+          {
+            hash: "h1",
+            subject: "",
+            committerDate: "2026-12-15T09:00:00+08:00",
+            tag: "",
+            noiseKind: null,
+          },
+          {
+            hash: "h2",
+            subject: "",
+            committerDate: "2026-12-16T10:00:00+08:00",
+            tag: "",
+            noiseKind: "empty",
+          },
+        ],
+      },
+    ],
+    folded: [{ kind: "empty" }],
+  });
+
+  const json = buildReportJson({ model, data: DATA, projects: PROJECTS });
+  const items = json.days.flatMap((day) => day.items);
+  assert.deepStrictEqual(
+    items.map((item) => [item.subject, item.noise]),
+    [
+      ["", null],
+      ["", "empty"],
+    ],
+  );
+  assert.deepStrictEqual(Object.keys(items[0]), [
+    "type",
+    "order",
+    "at",
+    "hash",
+    "project",
+    "subject",
+    "tag",
+    "noise",
+  ]);
+  assert.strictEqual(json.stats.noiseCount, 1);
+
+  const before = i18n.getLocale();
+  try {
+    i18n.setLocale("zh-CN");
+    const zh = JSON.stringify(buildReportJson({ model, data: DATA, projects: PROJECTS }));
+    i18n.setLocale("en");
+    const en = JSON.stringify(buildReportJson({ model, data: DATA, projects: PROJECTS }));
+
+    assert.strictEqual(zh, en);
+    assert.ok(!/[\u3400-\u9fff]/.test(zh), zh);
+  } finally {
+    i18n.setLocale(before);
+  }
+});
+
 test("buildReportJson 与 locale 无关且不含本地化字符串", () => {
   const before = i18n.getLocale();
   try {

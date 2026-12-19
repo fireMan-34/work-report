@@ -1,6 +1,11 @@
 // weekly 视图：按天分段，每天从 1 重新编号，段内笔记先于提交
 const { NEXT_LINE } = require("../../../constants");
-const { commitSuffix, weekdayLabel, weeklySummary } = require("./labels");
+const {
+  commitSuffix,
+  subjectPlaceholder,
+  weekdayLabel,
+  weeklySummary,
+} = require("./labels");
 
 function compareCommits(a, b) {
   return a.at !== b.at ? a.at - b.at : a.order - b.order;
@@ -29,7 +34,7 @@ function renderWeekly({ model, title }) {
     }
     for (const commit of commits) {
       index += 1;
-      lines.push(`${index}. ${commit.subject}${commitSuffix(commit)}`);
+      lines.push(`${index}. ${commit.subject}${subjectPlaceholder(commit)}${commitSuffix(commit)}`);
     }
   }
 
