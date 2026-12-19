@@ -131,6 +131,7 @@ module.exports = {
     other: "Folded {count} noise items: {summary} (use work-report report --show-noise to view)",
   },
   "report.subject.empty": "（No subject）",
+  "report.note.line": "Non-code work: {content}",
   "report.emptyToday": "No work records for today",
   "report.emptyRange": "No work records for {range}",
   "report.emptyNextStep":
