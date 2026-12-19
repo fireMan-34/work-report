@@ -1,6 +1,11 @@
 // im 视图：全局时间线，无编号，笔记先于同时刻的提交
 const { NEXT_LINE } = require("../../../constants");
-const { commitSuffix, imDayTitle, imRangeTitle } = require("./labels");
+const {
+  commitSuffix,
+  imDayTitle,
+  imRangeTitle,
+  subjectPlaceholder,
+} = require("./labels");
 
 function isSingleDay(period) {
   return !period.endDate || period.endDate === period.startDate;
@@ -20,7 +25,7 @@ function compareTimeline(a, b) {
 
 function lineOf(event) {
   if (event.kind === "note") return `- ${event.content}`;
-  return `- [${event.project}] ${event.subject}${commitSuffix(event)}`;
+  return `- [${event.project}] ${event.subject}${subjectPlaceholder(event)}${commitSuffix(event)}`;
 }
 
 function renderIm(model) {

@@ -174,6 +174,8 @@ work-report report --since 2026-12-01 --until 2026-12-07
 | `im` | 全局时间线，按笔记/提交时间升序排列，无编号；笔记行为 `- 内容`，提交行为 `- [项目] 内容（标签）` |
 | `weekly` | 按天分段（`MM-DD 周X`），每天从 1 重新编号；首行为区间标题，第二行为摘要 `共 N 天有记录：N 条笔记，N 条提交` |
 
+冻结例外：仅空主题提交会在 `plain` / `im` / `weekly` 中补「（无主题）」占位；非空主题路径逐字节不变，行为由新增的空主题 golden 锁定。
+
 ```bash
 work-report report week --view im
 work-report report week --view weekly --stdout --no-clipboard

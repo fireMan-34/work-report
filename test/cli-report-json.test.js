@@ -145,6 +145,64 @@ test("report --json 把警告文本写到 stderr，stdout 仍可解析", () => {
   }
 });
 
+test("report --json 空主题提交 subject 为空串，噪声音义与键集不变", () => {
+  const dir = support.createSandbox();
+  try {
+    support.initGitRepo(dir, { author: "Alice", email: "alice@example.com", remote: REMOTE });
+    support.commitEmptySubject(dir, "empty-subject.txt", "2026-12-16T10:00:00+08:00");
+    support.runCli(dir, ["git", "add"]);
+
+    const result = support.runCli(dir, ["report", "2026-12-16", "--json"]);
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.strictEqual(result.stderr, "");
+
+    const json = JSON.parse(result.stdout);
+    assert.deepStrictEqual(Object.keys(json), [
+      "schemaVersion",
+      "period",
+      "identity",
+      "projects",
+      "days",
+      "stats",
+      "warnings",
+      "degraded",
+    ]);
+    assert.strictEqual(json.schemaVersion, 1);
+
+    const items = json.days.flatMap((day) => day.items);
+    assert.strictEqual(items.length, 1);
+    assert.strictEqual(items[0].subject, "");
+    assert.strictEqual(items[0].noise, null);
+    assert.strictEqual(items[0].tag, "");
+    assert.deepStrictEqual(Object.keys(items[0]), [
+      "type",
+      "order",
+      "at",
+      "hash",
+      "project",
+      "subject",
+      "tag",
+      "noise",
+    ]);
+    assert.strictEqual(json.stats.noiseCount, 0);
+    assert.strictEqual(json.stats.commitCount, 1);
+
+    const shown = support.runCli(dir, ["report", "2026-12-16", "--json", "--show-noise"]);
+    assert.strictEqual(shown.status, 0, shown.stderr);
+    assert.strictEqual(shown.stdout, result.stdout);
+
+    const raw = support.runCli(dir, ["report", "2026-12-16", "--json", "--no-classify"]);
+    assert.strictEqual(raw.status, 0, raw.stderr);
+    assert.strictEqual(raw.stdout, result.stdout);
+
+    const english = support.runCli(dir, ["report", "2026-12-16", "--json", "--lang", "en"]);
+    assert.strictEqual(english.status, 0, english.stderr);
+    assert.strictEqual(english.stdout, result.stdout);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
 test("report --json 与 --view 互斥，退出码 2", () => {
   const dir = support.createSandbox();
   try {

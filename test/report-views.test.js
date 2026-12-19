@@ -10,6 +10,7 @@ const {
 } = require("../src/domain/views/plain");
 const { buildReportModel } = require("../src/domain/report-model");
 const { renderIm } = require("../src/domain/views/im");
+const { renderWeekly } = require("../src/domain/views/weekly");
 const { weeklySummary } = require("../src/domain/views/labels");
 const { getLocale, setLocale } = require("../src/i18n");
 const support = require("./support");
@@ -397,6 +398,108 @@ test("默认 report 保留明天的提交，指定今天时不包含", () => {
   } finally {
     support.cleanup(dir);
   }
+});
+
+test("plain 空主题：单日与区间提交补「（无主题）」占位", () => {
+  const single = modelOf({
+    period: DAY_PERIOD,
+    days: [
+      day(
+        "2026-12-15",
+        [],
+        [{ order: 1, title: "p：", subject: "", tag: "", noiseKind: null }],
+      ),
+    ],
+  });
+  assert.strictEqual(renderReport(toDailyReportInput(single)), "1. p：（无主题）\r\n");
+
+  const range = modelOf({
+    period: { kind: "range", startDate: "2026-12-15", endDate: "2026-12-17", days: 3 },
+    days: [
+      day(
+        "2026-12-15",
+        [{ order: 1, content: "n1" }],
+        [{ order: 2, title: "p：", subject: "", tag: "", noiseKind: null }],
+      ),
+      day("2026-12-17", [], [{ order: 3, title: "q：", subject: "", tag: "", noiseKind: null }]),
+    ],
+  });
+  assert.strictEqual(
+    renderRangeReport(toRangeReportInput(range, "T")),
+    "T\r\n【2026-12-15】\r\n1. n1\r\n2. p：（无主题）\r\n【2026-12-17】\r\n1. q：（无主题）\r\n",
+  );
+});
+
+test("plain 空主题：合并与空提交只输出既有标签，不叠加占位", () => {
+  const merged = modelOf({
+    period: DAY_PERIOD,
+    days: [
+      day(
+        "2026-12-15",
+        [],
+        [{ order: 1, title: "p：", subject: "", tag: "merge", noiseKind: null }],
+      ),
+    ],
+  });
+  assert.strictEqual(renderReport(toDailyReportInput(merged)), "1. p：（合并）\r\n");
+
+  const empty = modelOf({
+    period: DAY_PERIOD,
+    days: [
+      day(
+        "2026-12-15",
+        [],
+        [{ order: 1, title: "p：", subject: "", tag: "", noiseKind: "empty" }],
+      ),
+    ],
+  });
+  assert.strictEqual(renderReport(toDailyReportInput(empty)), "1. p：（空提交）\r\n");
+});
+
+test("plain 空主题：en 占位为（No subject）", () => {
+  const previous = getLocale();
+  try {
+    setLocale("en");
+    const model = modelOf({
+      period: DAY_PERIOD,
+      days: [
+        day(
+          "2026-12-15",
+          [],
+          [{ order: 1, title: "p：", subject: "", tag: "", noiseKind: null }],
+        ),
+      ],
+    });
+    assert.strictEqual(renderReport(toDailyReportInput(model)), "1. p：（No subject）\r\n");
+  } finally {
+    setLocale(previous);
+  }
+});
+
+test("im 与 weekly 空主题：行内补占位", () => {
+  const model = buildReportModel({
+    period: { kind: "day", startDate: "2026-12-15", endDate: "2026-12-15", days: 1 },
+    projects: [
+      {
+        name: "p",
+        commits: [
+          {
+            hash: "h1",
+            subject: "",
+            committerDate: "2026-12-15T10:00:00+08:00",
+            tag: "",
+            noiseKind: null,
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.strictEqual(renderIm(model), "12-15 工作日报\r\n- [p] （无主题）\r\n");
+  assert.strictEqual(
+    renderWeekly({ model, title: "T" }),
+    "T\r\n共 1 天有记录：0 条笔记，1 条提交\r\n12-15 周二\r\n1. （无主题）\r\n",
+  );
 });
 
 test("report week 输出不变，--view 非法值退出 2", () => {

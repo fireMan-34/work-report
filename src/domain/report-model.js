@@ -89,6 +89,7 @@ function buildReportModel(facts = {}) {
       dayOf(parsed.key).commits.push({
         order,
         title,
+        subject: commit.subject,
         tag: commit.tag || "",
         noiseKind: commit.noiseKind || null,
       });

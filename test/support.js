@@ -75,6 +75,16 @@ function commit(dir, filename, message, committerDate) {
   execFileSync("git", ["commit", "-q", "-m", message], { cwd: dir, env });
 }
 
+// 空主题提交：内容照常写入，仅提交消息为空
+function commitEmptySubject(dir, filename, committerDate) {
+  fs.writeFileSync(path.join(dir, filename), "empty-subject\n");
+  execFileSync("git", ["add", filename], { cwd: dir });
+  const env = committerDate
+    ? { ...process.env, GIT_AUTHOR_DATE: committerDate, GIT_COMMITTER_DATE: committerDate }
+    : process.env;
+  execFileSync("git", ["commit", "-q", "--allow-empty-message", "-m", ""], { cwd: dir, env });
+}
+
 function runCli(dir, args, extraEnv = {}, cwd = dir) {
   return spawnSync(process.execPath, [path.join(dir, "index.js"), ...args], {
     cwd,
@@ -130,6 +140,7 @@ module.exports = {
   createSandbox,
   initGitRepo,
   commit,
+  commitEmptySubject,
   runCli,
   readMeta,
   readBackup,

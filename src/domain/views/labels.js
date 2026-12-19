@@ -29,6 +29,12 @@ function commitSuffix(commit) {
   return "";
 }
 
+// 空主题提交补占位；标签或噪音已能说明来源时不再叠加
+function subjectPlaceholder(commit) {
+  if (commit.subject !== "" || commit.tag || commit.noiseKind) return "";
+  return t("report.subject.empty");
+}
+
 function imDayTitle(dateKey) {
   return t("report.im.title.day", { date: dateKey.slice(5) });
 }
@@ -61,6 +67,7 @@ exports.foldedSummary = foldedSummary;
 exports.imDayTitle = imDayTitle;
 exports.imRangeTitle = imRangeTitle;
 exports.noiseLabel = noiseLabel;
+exports.subjectPlaceholder = subjectPlaceholder;
 exports.tagLabel = tagLabel;
 exports.weekdayLabel = weekdayLabel;
 exports.weeklySummary = weeklySummary;
