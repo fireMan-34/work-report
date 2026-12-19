@@ -280,6 +280,46 @@ test("template validate 通过退 0，语法错退 6 且诊断只走 stderr", ()
   }
 });
 
+test("trim 元数据非法时 validate 与 report 均退 6", () => {
+  const dir = support.createSandbox();
+  try {
+    writeProjectTemplate(
+      dir,
+      "badtrim",
+      "{{!@version 1}}\n{{!@trim all}}\n{{period.startDate}}\n",
+    );
+
+    const validate = support.runCli(dir, ["report", "template", "validate", "badtrim"]);
+    assert.strictEqual(validate.status, 6);
+    assert.strictEqual(validate.stdout, "");
+    assert.ok(validate.stderr.includes("trim"), validate.stderr);
+
+    const text = support.runCli(dir, [
+      "report",
+      RANGE_DAY,
+      "--template",
+      "badtrim",
+      "--format",
+      "text",
+    ]);
+    assert.strictEqual(text.status, 6, text.stderr);
+    assert.strictEqual(text.stdout, "");
+
+    const json = support.runCli(dir, [
+      "report",
+      RANGE_DAY,
+      "--template",
+      "badtrim",
+      "--format",
+      "json",
+    ]);
+    assert.strictEqual(json.status, 6, json.stderr);
+    assert.strictEqual(json.stdout, "");
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
 test("template new 建骨架、create 别名同语义，重名退 3，--force 可覆盖", () => {
   const dir = support.createSandbox();
   try {

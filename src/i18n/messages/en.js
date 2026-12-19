@@ -289,4 +289,5 @@ module.exports = {
   "template.diag.I18N_ARG_TYPE": "i18n argument {name} must be a scalar path",
   "template.diag.TOO_DEEP": "Nesting exceeds {max} levels",
   "template.diag.BAD_METADATA": "Invalid template metadata version: {value}",
+  "template.diag.BAD_TRIM": 'Invalid template metadata trim: {value} (only "lines" is supported)',
 };

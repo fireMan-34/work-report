@@ -279,4 +279,5 @@ module.exports = {
   "template.diag.I18N_ARG_TYPE": "i18n 参数 {name} 必须是标量路径",
   "template.diag.TOO_DEEP": "嵌套深度超过 {max} 层",
   "template.diag.BAD_METADATA": "模板元数据 version 非法：{value}",
+  "template.diag.BAD_TRIM": "模板元数据 trim 非法：{value}（仅支持 lines）",
 };
