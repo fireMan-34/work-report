@@ -1,10 +1,11 @@
 {{!@version 1}}
 {{!@description 站会速览：只保留有记录的日期与条目}}
+{{!@trim lines}}
 {{#if days}}站会速览 {{period.startDate}} ~ {{period.endDate}}
 {{#each days}}
 {{date}}
 {{#each items}}
-- {{#if content}}{{content}}{{/if}}{{#if project}}{{#if subject}}{{subject}}{{else}}{{#i18n "report.subject.empty"}}{{/if}}{{/if}}
+- {{#if content}}{{#i18n "report.note.line" content=content}}{{/if}}{{#if project}}{{#if subject}}{{subject}}{{else}}{{#i18n "report.subject.empty"}}{{/if}}{{/if}}
 {{/each}}
 {{/each}}
 {{else}}没有可汇报的内容

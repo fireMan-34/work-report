@@ -1,10 +1,11 @@
 {{!@version 1}}
 {{!@description 每日日报：按天列出来源记录}}
+{{!@trim lines}}
 {{#if days}}工作日报 {{period.startDate}}
 {{#each days}}
 ## {{date}}
 {{#each items}}
-- {{#if content}}{{content}}{{/if}}{{#if project}}{{#if subject}}{{project}}：{{subject}}{{else}}{{project}}：{{#i18n "report.subject.empty"}}{{/if}}{{/if}}
+- {{#if content}}{{#i18n "report.note.line" content=content}}{{/if}}{{#if project}}{{#if subject}}{{project}}：{{subject}}{{else}}{{project}}：{{#i18n "report.subject.empty"}}{{/if}}{{/if}}
 {{/each}}
 {{/each}}
 {{else}}暂无工作记录

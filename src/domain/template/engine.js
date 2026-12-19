@@ -221,6 +221,15 @@ function parseMetadata(source, ast, diagnostics) {
       } else {
         ast.version = Number(value);
       }
+    } else if (/^trim\b/.test(body)) {
+      // 只认 trim lines；重复声明幂等，非法值按元数据错误处理
+      if (/^trim\s+lines$/.test(body)) {
+        ast.trimLines = true;
+      } else {
+        diagnostics.push(
+          makeDiagnostic(ast, "BAD_TRIM", cursor, close + 2 - cursor, { value: body }),
+        );
+      }
     } else {
       const description = /^description(?:\s+([\s\S]*))?$/.exec(body);
       if (description) ast.description = (description[1] || "").trim();
@@ -244,6 +253,7 @@ function parseTemplate(input) {
   const ast = {
     type: "template",
     version: 1,
+    trimLines: false,
     description: null,
     nodes: [],
     sourceLength: source.length,
@@ -675,6 +685,12 @@ function isTruthy(value) {
   return true;
 }
 
+// 模板 trim：删除纯空白行，非空结果末尾恰一个换行，顺带把 CRLF 归一为 LF
+function trimBlankLines(text) {
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
+  return lines.length ? `${lines.join("\n")}\n` : "";
+}
+
 // 渲染不转义；值缺失为 null/undefined 时输出空串，换行只来自模板文本
 function renderTemplate(ast, payload, options = {}) {
   const diagnostics = [];
@@ -802,7 +818,9 @@ function renderTemplate(ast, payload, options = {}) {
   }
 
   try {
-    const text = renderNodes(ast && Array.isArray(ast.nodes) ? ast.nodes : []);
+    const rendered = renderNodes(ast && Array.isArray(ast.nodes) ? ast.nodes : []);
+    // 默认关闭：未声明 trim lines 时输出与渲染结果逐字节一致
+    const text = ast && ast.trimLines ? trimBlankLines(rendered) : rendered;
     return { ok: diagnostics.length === 0, text, diagnostics: sortDiagnostics(diagnostics) };
   } finally {
     if (restore) restore();

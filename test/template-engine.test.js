@@ -533,6 +533,70 @@ test("五种结构、嵌套作用域与文件头元数据", () => {
   assert.strictEqual(validateTemplate("x\n{{!@version 2}}").ast.version, 1);
 });
 
+test("未声明 trim lines 时输出逐字节保留空行与 CRLF", () => {
+  const source = "a\r\n\r\n  \r\nb\r\n\r\n";
+  const result = validateTemplate(source);
+  assert.strictEqual(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.strictEqual(result.ast.trimLines, false);
+  assert.strictEqual(renderTemplate(result.ast, PAYLOAD).text, source);
+});
+
+test("trim lines 删除空行与空白行，末尾收敛为一个换行", () => {
+  const source = ["{{!@version 1}}", "{{!@trim lines}}", "甲", "", "  ", "乙", "", ""].join("\n");
+  const result = validateTemplate(source);
+  assert.strictEqual(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.strictEqual(result.ast.trimLines, true);
+  assert.strictEqual(renderTemplate(result.ast, PAYLOAD).text, "甲\n乙\n");
+});
+
+test("全空白模板在 trim lines 下输出空串", () => {
+  const result = validateTemplate("{{!@trim lines}}\n\n   \n\t\n");
+  assert.strictEqual(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.strictEqual(renderTemplate(result.ast, PAYLOAD).text, "");
+});
+
+test("trim lines 启用时 CRLF 归一为 LF，未启用时 CRLF 逐字节保留", () => {
+  const trimmed = validateTemplate("{{!@trim lines}}\r\n甲\r\n\r\n乙\r\n");
+  assert.strictEqual(trimmed.ok, true, JSON.stringify(trimmed.diagnostics));
+  assert.strictEqual(renderTemplate(trimmed.ast, PAYLOAD).text, "甲\n乙\n");
+
+  const kept = validateTemplate("甲\r\n\r\n乙\r\n");
+  assert.strictEqual(kept.ast.trimLines, false);
+  assert.strictEqual(renderTemplate(kept.ast, PAYLOAD).text, "甲\r\n\r\n乙\r\n");
+});
+
+test("正文之后的 trim 声明按普通注释忽略", () => {
+  const result = validateTemplate("a\n{{!@trim lines}}\n\nb\n");
+  assert.strictEqual(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.strictEqual(result.ast.trimLines, false);
+  assert.strictEqual(renderTemplate(result.ast, PAYLOAD).text, "a\n\n\nb\n");
+});
+
+test("重复声明 trim lines 幂等且不产生诊断", () => {
+  const result = validateTemplate("{{!@trim lines}}\n{{!@trim lines}}\n甲\n\n");
+  assert.strictEqual(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.strictEqual(result.ast.trimLines, true);
+  assert.strictEqual(renderTemplate(result.ast, PAYLOAD).text, "甲\n");
+});
+
+test("trim 元数据只认小写单值 lines，其余取值报 BAD_TRIM", () => {
+  const before = i18n.getLocale();
+  i18n.setLocale("zh-CN");
+  try {
+    for (const body of ["trim", "trim all", "trim lines extra", "trim LINES"]) {
+      const result = validateTemplate(`{{!@${body}}}\nx`);
+      assert.strictEqual(result.ok, false, body);
+      const diagnostic = result.diagnostics.find((item) => item.code === "BAD_TRIM");
+      assert.ok(diagnostic, body);
+      assert.strictEqual(diagnostic.params.value, body, body);
+      assert.deepStrictEqual([diagnostic.line, diagnostic.column], [1, 1], body);
+      assert.ok(diagnostic.message.includes("仅支持 lines"), diagnostic.message);
+    }
+  } finally {
+    i18n.setLocale(before);
+  }
+});
+
 test("行列、caret 长度与拼写建议", () => {
   const diagnostic = validateTemplate("第一行\n{{periiod}}").diagnostics.find(
     (item) => item.code === "UNKNOWN_PATH",
