@@ -621,11 +621,15 @@ test("loadValidatedTemplate 按路径与 mtime/size 缓存并在文件变化后�
   }
 });
 
-test("--format json 与 --json 的结构差集为 months 与两个保留键", () => {
+test("--format json 键集等于正文引用路径加两个保留键，且无 schemaVersion", () => {
   const dir = prepareTemplateRepo();
   try {
     const base = support.runCli(dir, ["report", RANGE, "--json"]);
     assert.strictEqual(base.status, 0, base.stderr);
+    const baseData = JSON.parse(base.stdout);
+    assert.strictEqual(baseData.schemaVersion, 1);
+    assert.ok(!("months" in baseData));
+    assert.ok(!("weekday" in baseData.days[0]));
 
     const result = support.runCli(dir, [
       "report",
@@ -642,26 +646,27 @@ test("--format json 与 --json 的结构差集为 months 与两个保留键", ()
     const templateData = JSON.parse(result.stdout);
     assert.strictEqual(result.stdout, `${JSON.stringify(templateData, null, 2)}\n`);
 
-    const baseData = JSON.parse(base.stdout);
-    // months 与 days 展示字段为模板专属，本批新增
-    assert.deepStrictEqual(
-      Object.keys(templateData).filter((key) => !(key in baseData)),
-      ["months", "templateName", "templateVersion"],
-    );
-    assert.deepStrictEqual(
-      Object.keys(templateData)
-        .filter((key) => key !== "months")
-        .slice(0, Object.keys(baseData).length),
-      Object.keys(baseData),
-    );
-    for (const key of Object.keys(baseData)) {
-      if (key === "days") continue;
-      assert.deepStrictEqual(templateData[key], baseData[key], key);
-    }
-    assert.deepStrictEqual(
-      templateData.days.map(({ weekday, displayDate, ...day }) => day),
-      baseData.days,
-    );
+    // mine 模板正文只引用 period.startDate、stats 两项与 days[].date/items
+    assert.deepStrictEqual(Object.keys(templateData), [
+      "period",
+      "days",
+      "stats",
+      "templateName",
+      "templateVersion",
+    ]);
+    assert.deepStrictEqual(templateData.period, { startDate: "2026-12-15" });
+    assert.deepStrictEqual(templateData.stats, { noteCount: 2, commitCount: 2 });
+    assert.ok(!("schemaVersion" in templateData));
+    assert.ok(!("months" in templateData));
+    assert.strictEqual(templateData.days.length, 2);
+    assert.deepStrictEqual(templateData.days[0], {
+      date: "2026-12-15",
+      items: [{ content: "梳理测试范围" }, { subject: "补冒烟测试" }],
+    });
+    assert.deepStrictEqual(templateData.days[1], {
+      date: "2026-12-16",
+      items: [{ content: "补用例" }, { subject: "feat: update workspace" }],
+    });
     assert.strictEqual(templateData.templateName, "mine");
     assert.strictEqual(templateData.templateVersion, 2);
   } finally {
@@ -736,15 +741,25 @@ test("--format json/yaml 不写剪贴板", () => {
   }
 });
 
-test("模板 JSON 不含 i18n 文案，展示字段随 --lang 变化", () => {
+test("模板 JSON 只含引用字段，展示值随 --lang 变化且不含 i18n 文案", () => {
   const dir = prepareTemplateRepo();
   try {
-    const zh = support.runCli(dir, ["report", RANGE, "--template", "mine", "--format", "json"]);
+    const displayTemplate = [
+      "{{!@version 1}}",
+      "{{#each days}}{{weekday}} {{displayDate}}",
+      "{{/each}}",
+      "{{#each months}}{{month}} {{displayMonth}}",
+      "{{#each days}} {{weekday}}/{{displayDate}}{{/each}}",
+      "{{/each}}",
+    ].join("\n");
+    writeProjectTemplate(dir, "display", displayTemplate);
+
+    const zh = support.runCli(dir, ["report", RANGE, "--template", "display", "--format", "json"]);
     const en = support.runCli(dir, [
       "report",
       RANGE,
       "--template",
-      "mine",
+      "display",
       "--format",
       "json",
       "--lang",
@@ -759,16 +774,31 @@ test("模板 JSON 不含 i18n 文案，展示字段随 --lang 变化", () => {
 
     const zhData = JSON.parse(zh.stdout);
     const enData = JSON.parse(en.stdout);
-    assert.strictEqual(zhData.templateName, "mine");
-    assert.strictEqual(zhData.stats.noteCount, 2);
-    assert.deepStrictEqual(
-      [zhData.days[0].weekday, zhData.days[0].displayDate, zhData.months[0].displayMonth],
-      ["周二", "12月15日", "2026年12月"],
-    );
-    assert.deepStrictEqual(
-      [enData.days[0].weekday, enData.days[0].displayDate, enData.months[0].displayMonth],
-      ["Tue", "Dec 15", "December 2026"],
-    );
+    assert.deepStrictEqual(Object.keys(zhData), [
+      "days",
+      "months",
+      "templateName",
+      "templateVersion",
+    ]);
+    assert.deepStrictEqual(zhData.days, [
+      { weekday: "周二", displayDate: "12月15日" },
+      { weekday: "周三", displayDate: "12月16日" },
+    ]);
+    assert.deepStrictEqual(zhData.months, [
+      {
+        month: "2026-12",
+        displayMonth: "2026年12月",
+        days: [
+          { weekday: "周二", displayDate: "12月15日" },
+          { weekday: "周三", displayDate: "12月16日" },
+        ],
+      },
+    ]);
+    assert.deepStrictEqual(enData.days, [
+      { weekday: "Tue", displayDate: "Dec 15" },
+      { weekday: "Wed", displayDate: "Dec 16" },
+    ]);
+    assert.strictEqual(enData.months[0].displayMonth, "December 2026");
 
     // 去掉展示字段后中英两份数据完全一致
     const stripDisplay = (value) => ({
@@ -782,5 +812,64 @@ test("模板 JSON 不含 i18n 文案，展示字段随 --lang 变化", () => {
     assert.deepStrictEqual(stripDisplay(zhData), stripDisplay(enData));
   } finally {
     support.cleanup(dir);
+  }
+});
+
+test("json/yaml 跳过正文静态校验：路径问题只提示且退 0，text 仍退 6", () => {
+  const dir = prepareTemplateRepo();
+  try {
+    writeProjectTemplate(dir, "typo", "{{!@version 1}}\n{{days[].nope}}\n");
+
+    const text = support.runCli(dir, ["report", RANGE, "--template", "typo", "--stdout"]);
+    assert.strictEqual(text.status, 6);
+    assert.strictEqual(text.stdout, "");
+    assert.ok(text.stderr.includes("days[].nope"), text.stderr);
+
+    for (const format of ["json", "yaml"]) {
+      const result = support.runCli(dir, [
+        "report",
+        RANGE,
+        "--template",
+        "typo",
+        "--format",
+        format,
+      ]);
+      assert.strictEqual(result.status, 0, format + result.stderr);
+      assert.ok(result.stderr.includes("days[].nope"), format + result.stderr);
+      assert.ok(!result.stdout.includes("days[].nope"), format);
+    }
+
+    const data = JSON.parse(
+      support.runCli(dir, ["report", RANGE, "--template", "typo", "--format", "json"]).stdout,
+    );
+    assert.deepStrictEqual(Object.keys(data), ["templateName", "templateVersion"]);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("loadValidatedTemplate 同一缓存按 checkBody 过滤，text/json 不串扰", () => {
+  const { createTemplate } = require("../src/infra/templates");
+  const { loadValidatedTemplate } = require("../src/cli/commands/report-template");
+  const cwd = support.createTempDir();
+  try {
+    createTemplate("mine", "{{!@version 1}}\n{{days[].nope}}\n", { cwd });
+
+    const lenient = loadValidatedTemplate("mine", { cwd, checkBody: false });
+    assert.strictEqual(lenient.ast.version, 1);
+    assert.strictEqual(lenient.diagnostics.length, 1);
+    assert.strictEqual(lenient.diagnostics[0].code, "UNKNOWN_PATH");
+
+    assert.throws(
+      () => loadValidatedTemplate("mine", { cwd, checkBody: true }),
+      (error) =>
+        error.code === "TEMPLATE_INVALID" &&
+        error.exitCode === 6 &&
+        error.diagnostics.length === 1,
+    );
+
+    assert.strictEqual(loadValidatedTemplate("mine", { cwd, checkBody: false }).diagnostics.length, 1);
+  } finally {
+    support.cleanup(cwd);
   }
 });

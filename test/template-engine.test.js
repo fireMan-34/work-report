@@ -19,9 +19,11 @@ const {
   MAX_DEPTH,
   parseTemplate,
   collectDiagnostics,
+  collectSelection,
   validateTemplate,
   renderTemplate,
 } = require("../src/domain/template/engine");
+const { selectTemplateData } = require("../src/domain/template/prune");
 const { serializeTemplateData } = require("../src/domain/template/serialize");
 
 const PERIOD = {
@@ -1094,4 +1096,92 @@ test("yaml 序列、嵌套数组与真实模板数据可回读", () => {
   const raw = { count: 1234567, date: "2026-12-15", long: `长文本${"x".repeat(5000)}`, text: "  原样  " };
   assert.deepStrictEqual(parseYaml(serializeTemplateData(raw, "yaml")), raw);
   assert.deepStrictEqual(JSON.parse(serializeTemplateData(raw, "json")), raw);
+});
+
+test("validateTemplate skipBody 只保留解析期诊断", () => {
+  const typo = validateTemplate("{{days[].nope}}", { skipBody: true });
+  assert.strictEqual(typo.ok, true);
+  assert.deepStrictEqual(typo.diagnostics, []);
+
+  const unclosed = validateTemplate("{{#each days}}", { skipBody: true });
+  assert.strictEqual(unclosed.ok, false);
+  assert.strictEqual(unclosed.diagnostics[0].code, "UNCLOSED_BLOCK");
+
+  assert.strictEqual(validateTemplate("{{days[].nope}}").ok, false);
+});
+
+test("collectSelection 按作用域收集根相对路径并跳过解析失败项", () => {
+  const source = [
+    "{{period.startDate}}",
+    "{{#each days}}{{date}}{{#if items}}{{#each items}}{{content}}{{subject}}{{/each}}{{/if}}{{/each}}",
+    "{{#each months}}{{month}}{{#each days}}{{displayDate}}{{/each}}{{/each}}",
+    '{{#i18n "period.title.day" date=period.startDate}}',
+    "{{days[].nope}}",
+  ].join("\n");
+
+  const selection = collectSelection(parseTemplate(source).ast);
+  assert.deepStrictEqual([...selection.whole].sort(), [
+    "days[].date",
+    "days[].items[].content",
+    "days[].items[].subject",
+    "months[].days[].displayDate",
+    "months[].month",
+    "period.startDate",
+  ]);
+  assert.deepStrictEqual([...selection.shape].sort(), [
+    "days",
+    "days[].items",
+    "months",
+    "months[].days",
+  ]);
+});
+
+test("selectTemplateData 只保留引用字段，数组保长度且对象元素无引用为 {}", () => {
+  const payload = {
+    schemaVersion: 1,
+    period: { kind: "range", startDate: "2026-12-15", endDate: null, days: 2 },
+    stats: { noteCount: 1, commitCount: 1 },
+    days: [
+      {
+        date: "2026-12-15",
+        weekday: "周二",
+        displayDate: "12月15日",
+        items: [
+          { type: "note", order: 1, at: 0, content: "note-a" },
+          { type: "commit", order: 2, at: 0, hash: "h1", subject: "fix" },
+        ],
+      },
+      { date: "2026-12-16", weekday: "周三", displayDate: "12月16日", items: [] },
+    ],
+  };
+  const selection = {
+    whole: new Set(["period.startDate", "days[].items[].content", "days[].items[].subject"]),
+    shape: new Set(["days", "days[].items"]),
+  };
+
+  assert.deepStrictEqual(selectTemplateData(payload, selection), {
+    period: { startDate: "2026-12-15" },
+    days: [
+      { items: [{ content: "note-a" }, { subject: "fix" }] },
+      { items: [] },
+    ],
+  });
+});
+
+test("selectTemplateData 空选择只留两个保留键，缺值不写键", () => {
+  assert.deepStrictEqual(
+    selectTemplateData(
+      { templateName: "mine", templateVersion: 1, schemaVersion: 1, days: [{ date: "2026-12-15" }] },
+      { whole: new Set(), shape: new Set(["days"]) },
+    ),
+    { templateName: "mine", templateVersion: 1, days: [{}] },
+  );
+
+  assert.deepStrictEqual(
+    selectTemplateData(
+      { templateName: "mine", days: [{ date: "2026-12-15" }] },
+      { whole: new Set(["days[].weekday"]), shape: new Set(["days"]) },
+    ),
+    { templateName: "mine", days: [{}] },
+  );
 });

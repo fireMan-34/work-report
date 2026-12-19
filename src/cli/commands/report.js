@@ -19,7 +19,7 @@ const {
 const { t } = require("../../i18n");
 const { withLangOption } = require("../lang");
 const {
-  buildTemplatePayload,
+  buildSerializablePayload,
   loadValidatedTemplate,
   registerReportTemplateCommand,
   renderTemplateDocument,
@@ -327,13 +327,18 @@ function registerReportCommand(program) {
         let template;
         let document;
         try {
-          template = loadValidatedTemplate(options.template, { cwd: process.cwd() });
-          // json/yaml 只序列化模板数据，不执行模板正文，字段值不做任何格式化
+          template = loadValidatedTemplate(options.template, {
+            cwd: process.cwd(),
+            checkBody: options.format === "text",
+          });
+          // json/yaml 跳过正文静态校验，路径与类型问题只提示，不阻断输出
+          printTemplateDiagnostics(template.diagnostics);
+          // json/yaml 只序列化正文引用到的字段，字段值不做任何格式化
           document =
             options.format === "text"
               ? renderTemplateDocument(template, { model, data, projects })
               : serializeTemplateData(
-                  buildTemplatePayload(template, { model, data, projects }),
+                  buildSerializablePayload(template, { model, data, projects }),
                   options.format,
                 );
         } catch (error) {

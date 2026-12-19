@@ -215,11 +215,11 @@ work-report report --template standup --format yaml --no-clipboard
 ```
 
 - `--format text`：执行模板正文，输出渲染文本，复用剪贴板逻辑（`--stdout` 或 `--no-clipboard` 时不复制）。
-- `--format json` / `yaml`：**只序列化模板数据，不执行模板正文**，除展示字段外字段值零格式化；两者都不写剪贴板。
+- `--format json` / `yaml`：**只序列化模板数据，不执行模板正文**；按正文静态引用裁剪字段，除展示字段外字段值零格式化；两者都不写剪贴板。
 - 模板分支不进入文本空态、不打印折叠提示；`--show-noise` 只影响模板数据本身。
 - 诊断、警告、迁移提示与「已复制」提示一律走 stderr，stdout 只有文档。
 
-模板数据在 `--json` 字段之上追加展示字段，`--format text` 与 `--format json|yaml` 共用同一份数据：
+模板数据在 `--json` 字段之上追加展示字段；`--format text` 使用全量数据，`--format json|yaml` 只输出正文引用到的字段：
 
 | 字段 | 说明 |
 | --- | --- |
@@ -229,6 +229,7 @@ work-report report --template standup --format yaml --no-clipboard
 
 - 展示字段由内置 `Intl.DateTimeFormat` 按 UTC 生成，只存在于模板数据，不进入 `--json`；非法日期为空串。
 - 其余字段与 `--json` 同源同值；`months` 按 `days` 的先后顺序分组，月内保持原有日序。
+- `--format json|yaml` 的键集 = 模板正文静态引用路径 + `templateName` / `templateVersion`；未引用字段不输出，数组保长度（对象元素无引用输出 `{}`），不承诺跨模板或跨版本稳定。
 
 `report template` 子命令：
 
@@ -263,10 +264,12 @@ work-report report --template standup --format yaml --no-clipboard
 
 失败一律报错、不退让：模板不存在退 5；静态校验失败退 6；渲染期诊断退 7；模板文件读写与数据层错误同为退 3；`--json` 与 `--template`、`--view` 与 `--template` 互斥，退 2；显式 `--format` 但无 `--template` 也退 2。非交互环境删除模板未加 `--yes` 退 2；`edit` 中编辑器非零退出（含 `:cq`、Ctrl-C 之外的取消）视为放弃：不落盘、原模板不变、草稿保留并提示路径、退 0，真正收到 SIGINT 仍为 130。
 
-模板 JSON 与 `--json` 的关系：两者同源（同一份白名单数据）但属于两套契约。
+`--format json|yaml` 跳过正文静态校验：路径、类型与 i18n 问题只在 stderr 提示，退出码不变；语法与元数据错误仍退 6。`template validate` 与 `--format text` 始终做完整正文校验。
 
-- `--json`：带 `schemaVersion`，不含 `templateName` / `templateVersion`。
-- 模板 `--format json|yaml`：强制带 `templateName` 与 `templateVersion`，**不含 `schemaVersion`**；模板正文不可引用这两个保留键（静态校验已拦截）。
+模板 JSON 与 `--json` 的关系：两者同源，但属于两套契约，模板产物随正文变化。
+
+- `--json`：带 `schemaVersion: 1`，字段固定，不含 `templateName` / `templateVersion`。
+- 模板 `--format json|yaml`：强制带 `templateName` 与 `templateVersion`，**不含 `schemaVersion`**（正文引用也不输出）；键集由正文静态引用决定，数组保长度，展示字段随 `--lang` 变化。模板正文不可引用两个保留键（静态校验已拦截）。
 - 脚本判定：有 `schemaVersion` 按 `--json` 契约解析；有 `templateName` 按模板产物解析；两者都没有或同时出现视为异常。
 
 #### 统计口径
