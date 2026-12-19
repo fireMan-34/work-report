@@ -2,9 +2,10 @@
 
 > 全局工作记录工具：Git 追踪 + 工作笔记 + 日报生成
 
-[![Version](https://img.shields.io/badge/version-2.7.0-blue.svg)](https://www.npmjs.com/package/@fireman34/work-report)
+[![Version](https://img.shields.io/badge/version-2.8.0-blue.svg)](https://www.npmjs.com/package/@fireman34/work-report)
 [![CI](https://github.com/fireMan-34/work-report/actions/workflows/ci.yml/badge.svg)](https://github.com/fireMan-34/work-report/actions/workflows/ci.yml)
 
+2.8.0：note 行前缀与模板空行清理（{{!@trim lines}}）
 2.7.0：空主题提交在报告与内置模板中显示占位词（无主题 / No subject）
 
 ## 简介
@@ -265,8 +266,13 @@ work-report report --template standup --format yaml --no-clipboard
 | `{{#if path}}…{{else}}…{{/if}}` | 按真值选择分支；`else` 可有可无 |
 | `{{#i18n "key" name=path}}` | 引用 i18n 文案，自闭合；自然语言必须走 i18n 键，不能硬编码 |
 | `{{! 注释 }}` / `{{!@version 1}}` / `{{!@description …}}` | 注释与文件头元数据 |
+| `{{!@trim lines}}` | 模板头声明；渲染后删除纯空白行，文末恰一个换行；默认关闭 |
 
 内置 `daily` / `standup` 模板已处理空主题：提交主题为空时分别输出 `项目：（无主题）` 与 `（无主题）`；自定义模板输出由正文决定，`{{subject}}` 仍为空串，不自动兜底。
+
+内置 `daily` / `standup` 的笔记行前缀来自公开键 `report.note.line`，只作用于笔记行，提交行不变；`plain` 视图与 `--json` 输出不带该前缀；模板数据版本仍为 1。
+
+2.8.0 内置模板启用 trim 后不支持降级到 2.7.0（旧引擎读新模板会因缺键退 6）。
 
 失败一律报错、不退让：模板不存在退 5；静态校验失败退 6；渲染期诊断退 7；模板文件读写与数据层错误同为退 3；`--json` 与 `--template`、`--view` 与 `--template` 互斥，退 2；显式 `--format` 但无 `--template` 也退 2。非交互环境删除模板未加 `--yes` 退 2；`edit` 中编辑器非零退出（含 `:cq`、Ctrl-C 之外的取消）视为放弃：不落盘、原模板不变、草稿保留并提示路径、退 0，真正收到 SIGINT 仍为 130。
 
@@ -363,7 +369,7 @@ work-report report --lang zh-CN              # 覆盖环境变量
 | 退出码 | 含义 | 引入版本 |
 | --- | --- | --- |
 | 5 | 模板不存在（含 `show` / `validate` / `edit` / 渲染指定的模板） | 2.5.0 |
-| 6 | 模板静态校验失败：语法、字段路径、类型、i18n 键与参数，或 `edit` 草稿未通过校验 | 2.5.0 |
+| 6 | 模板静态校验失败：语法、元数据、字段路径、类型、i18n 键与参数，或 `edit` 草稿未通过校验 | 2.5.0 |
 | 7 | 模板渲染失败：渲染期诊断，如运行期类型不允许 | 2.5.0 |
 
 `—` 表示 2.4.0 及之前已存在的退出码。
