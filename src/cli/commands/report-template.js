@@ -3,7 +3,13 @@ const fs = require("node:fs");
 const { Option } = require("commander");
 
 const { buildTemplateData } = require("../../domain/template/data");
-const { renderTemplate, validateTemplate } = require("../../domain/template/engine");
+const {
+  collectDiagnostics,
+  collectSelection,
+  renderTemplate,
+  validateTemplate,
+} = require("../../domain/template/engine");
+const { selectTemplateData } = require("../../domain/template/prune");
 const {
   TemplateStoreError,
   createTemplate,
@@ -93,34 +99,45 @@ function loadForValidate(name, cwd) {
   return { template, result: validateTemplate(template.content) };
 }
 
-// 渲染前复校验：缓存只存已通过的 AST，键为路径 + mtime + size，文件改动后自动失效
+// 渲染前复校验：缓存 { ast, 诊断 }，键为路径 + mtime + size，文件改动后自动失效
 const VALIDATED_CACHE = new Map();
 const VALIDATED_CACHE_LIMIT = 32;
 
-function loadValidatedTemplate(name, { cwd } = {}) {
+// 一次解析并存下解析期与语义期诊断，避免 text/json 两种模式串扰缓存
+function validateContent(content) {
+  const syntax = validateTemplate(content, { skipBody: true });
+  const body = syntax.ok ? collectDiagnostics(syntax.ast) : [];
+  return { ast: syntax.ast, diagnostics: { syntax: syntax.diagnostics, body } };
+}
+
+function loadValidatedTemplate(name, { cwd, checkBody = true } = {}) {
   const loaded = loadTemplate(name, { cwd });
   const stat = fs.statSync(loaded.path);
   const key = `${loaded.path}:${stat.mtimeMs}:${stat.size}`;
 
-  const cached = VALIDATED_CACHE.get(key);
-  if (cached) return { ...loaded, ast: cached };
+  let validated = VALIDATED_CACHE.get(key);
+  if (!validated) {
+    validated = validateContent(loaded.content);
+    if (VALIDATED_CACHE.size >= VALIDATED_CACHE_LIMIT) {
+      VALIDATED_CACHE.delete(VALIDATED_CACHE.keys().next().value);
+    }
+    VALIDATED_CACHE.set(key, validated);
+  }
 
-  const result = validateTemplate(loaded.content);
-  if (!result.ok) {
+  const { syntax, body } = validated.diagnostics;
+  // text 模式正文参与静态校验；json/yaml 只看语法，路径与类型问题降级为提示
+  const blocking = checkBody ? [...syntax, ...body] : syntax;
+  if (blocking.length) {
     const error = new TemplateStoreError(
       "TEMPLATE_INVALID",
-      t("template.render.invalid", { name: loaded.name, count: result.diagnostics.length }),
+      t("template.render.invalid", { name: loaded.name, count: blocking.length }),
       { path: loaded.path, exitCode: 6 },
     );
-    error.diagnostics = result.diagnostics;
+    error.diagnostics = blocking;
     throw error;
   }
 
-  if (VALIDATED_CACHE.size >= VALIDATED_CACHE_LIMIT) {
-    VALIDATED_CACHE.delete(VALIDATED_CACHE.keys().next().value);
-  }
-  VALIDATED_CACHE.set(key, result.ast);
-  return { ...loaded, ast: result.ast };
+  return { ...loaded, ast: validated.ast, diagnostics: checkBody ? [] : body };
 }
 
 function buildTemplatePayload(template, facts) {
@@ -128,6 +145,14 @@ function buildTemplatePayload(template, facts) {
     templateName: template.name,
     templateVersion: template.ast.version,
   });
+}
+
+// json/yaml 只序列化正文引用到的字段；schemaVersion 属 --json 契约，模板产物不输出
+function buildSerializablePayload(template, facts) {
+  const payload = buildTemplatePayload(template, facts);
+  const pruned = selectTemplateData(payload, collectSelection(template.ast));
+  delete pruned.schemaVersion;
+  return pruned;
 }
 
 function renderTemplateDocument(template, facts) {
@@ -345,4 +370,5 @@ function registerReportTemplateCommand(command) {
 exports.registerReportTemplateCommand = registerReportTemplateCommand;
 exports.loadValidatedTemplate = loadValidatedTemplate;
 exports.buildTemplatePayload = buildTemplatePayload;
+exports.buildSerializablePayload = buildSerializablePayload;
 exports.renderTemplateDocument = renderTemplateDocument;

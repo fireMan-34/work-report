@@ -1,4 +1,4 @@
-// weekly 视图：按天分段，全文连续编号，段内笔记先于提交
+// weekly 视图：按天分段，每天从 1 重新编号，段内笔记先于提交
 const { NEXT_LINE } = require("../../../constants");
 const { commitSuffix, weekdayLabel, weeklySummary } = require("./labels");
 
@@ -16,8 +16,8 @@ function renderWeekly({ model, title }) {
     }),
   ];
 
-  let index = 0;
   for (const day of model.days) {
+    let index = 0;
     const events = model.events.filter((event) => event.date === day.date);
     const notes = events.filter((event) => event.kind === "note");
     const commits = events.filter((event) => event.kind === "commit").sort(compareCommits);

@@ -586,9 +586,85 @@ function collectDiagnostics(ast, { hasMessage } = {}) {
 function validateTemplate(source, options = {}) {
   const parsed = parseTemplate(source);
   const diagnostics = parsed.diagnostics.slice();
-  if (parsed.ast) diagnostics.push(...collectDiagnostics(parsed.ast, options));
+  if (!options.skipBody && parsed.ast) {
+    diagnostics.push(...collectDiagnostics(parsed.ast, options));
+  }
   sortDiagnostics(diagnostics);
   return { ok: diagnostics.length === 0, ast: parsed.ast, diagnostics };
+}
+
+// 正文静态引用：whole 为直接输出的路径，shape 为 #each/#if 的容器路径
+function collectSelection(ast) {
+  const selection = { whole: new Set(), shape: new Set() };
+  if (!ast || !Array.isArray(ast.nodes)) return selection;
+
+  // 与渲染同构：当前 each 元素优先，逐层回退到根数据
+  function resolve(scopes, path) {
+    const parsed = parseTemplatePath(path);
+    if (!parsed.ok) return null;
+
+    for (let index = scopes.length - 1; index >= 0; index -= 1) {
+      const result = resolveSchemaPath(scopes[index].node, parsed.segments);
+      if (result.ok) {
+        return {
+          field: result.field,
+          prefix: scopes[index].prefix,
+          segments: parsed.segments,
+        };
+      }
+    }
+    return null;
+  }
+
+  function joinPath(prefix, segments) {
+    let path = prefix;
+    for (const segment of segments) {
+      if (segment.kind === "index") path += "[]";
+      else path = path ? `${path}.${segment.name}` : segment.name;
+    }
+    return path;
+  }
+
+  // 解析不到的路径跳过，不产生选择项
+  function mark(scopes, path, kind) {
+    const hit = resolve(scopes, path);
+    if (!hit) return null;
+    const full = joinPath(hit.prefix, hit.segments);
+    selection[kind].add(full);
+    return { field: hit.field, path: full };
+  }
+
+  function walk(nodes, scopes) {
+    for (const node of nodes) {
+      if (!node) continue;
+
+      if (node.type === "path") {
+        mark(scopes, node.path, "whole");
+        continue;
+      }
+
+      if (node.type === "each") {
+        const hit = mark(scopes, node.path, "shape");
+        if (!hit || hit.field.type !== "array") continue;
+        walk(node.children, [...scopes, { node: hit.field.element, prefix: `${hit.path}[]` }]);
+        continue;
+      }
+
+      if (node.type === "if") {
+        mark(scopes, node.path, "shape");
+        walk(node.children, scopes);
+        walk(node.otherwise || [], scopes);
+        continue;
+      }
+
+      if (node.type === "i18n") {
+        for (const param of node.params) mark(scopes, param.path, "whole");
+      }
+    }
+  }
+
+  walk(ast.nodes, [{ node: TEMPLATE_SCHEMA, prefix: "" }]);
+  return selection;
 }
 
 function isTruthy(value) {
@@ -736,5 +812,6 @@ function renderTemplate(ast, payload, options = {}) {
 exports.MAX_DEPTH = MAX_DEPTH;
 exports.parseTemplate = parseTemplate;
 exports.collectDiagnostics = collectDiagnostics;
+exports.collectSelection = collectSelection;
 exports.validateTemplate = validateTemplate;
 exports.renderTemplate = renderTemplate;

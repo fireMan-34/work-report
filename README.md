@@ -2,8 +2,10 @@
 
 > 全局工作记录工具：Git 追踪 + 工作笔记 + 日报生成
 
-[![Version](https://img.shields.io/badge/version-2.2.0-blue.svg)](https://www.npmjs.com/package/@fireman34/work-report)
+[![Version](https://img.shields.io/badge/version-2.6.0-blue.svg)](https://www.npmjs.com/package/@fireman34/work-report)
 [![CI](https://github.com/fireMan-34/work-report/actions/workflows/ci.yml/badge.svg)](https://github.com/fireMan-34/work-report/actions/workflows/ci.yml)
+
+2.6.0：模板数据新增本地化展示字段与按月分组，模板 JSON 按正文引用裁剪字段，weekly 视图每天从 1 重新编号。
 
 ## 简介
 
@@ -170,7 +172,7 @@ work-report report --since 2026-12-01 --until 2026-12-07
 | --- | --- |
 | `plain` | 与 2.2.0 输出逐字节一致，已冻结。默认日报不带标题，区间报告带标题与 `【YYYY-MM-DD】` 分区 |
 | `im` | 全局时间线，按笔记/提交时间升序排列，无编号；笔记行为 `- 内容`，提交行为 `- [项目] 内容（标签）` |
-| `weekly` | 按天分段（`MM-DD 周X`），全文连续编号；首行为区间标题，第二行为摘要 `共 N 天有记录：N 条笔记，N 条提交` |
+| `weekly` | 按天分段（`MM-DD 周X`），每天从 1 重新编号；首行为区间标题，第二行为摘要 `共 N 天有记录：N 条笔记，N 条提交` |
 
 ```bash
 work-report report week --view im
@@ -215,9 +217,21 @@ work-report report --template standup --format yaml --no-clipboard
 ```
 
 - `--format text`：执行模板正文，输出渲染文本，复用剪贴板逻辑（`--stdout` 或 `--no-clipboard` 时不复制）。
-- `--format json` / `yaml`：**只序列化模板数据，不执行模板正文**，字段值零格式化；两者都不写剪贴板。
+- `--format json` / `yaml`：**只序列化模板数据，不执行模板正文**；按正文静态引用裁剪字段，除展示字段外字段值零格式化；两者都不写剪贴板。
 - 模板分支不进入文本空态、不打印折叠提示；`--show-noise` 只影响模板数据本身。
 - 诊断、警告、迁移提示与「已复制」提示一律走 stderr，stdout 只有文档。
+
+模板数据在 `--json` 字段之上追加展示字段；`--format text` 使用全量数据，`--format json|yaml` 只输出正文引用到的字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `days[].weekday` | 短星期，随 `--lang` 变化：`周一` / `Mon` |
+| `days[].displayDate` | 短日期，随 `--lang` 变化：`12月15日` / `Dec 15` |
+| `months[]` | 月 → 日两层：`month`（`YYYY-MM`）、`displayMonth`（`2026年12月` / `December 2026`）与 `days[]`；`months[].days[]` 与 `days[]` 完全同构 |
+
+- 展示字段由内置 `Intl.DateTimeFormat` 按 UTC 生成，只存在于模板数据，不进入 `--json`；非法日期为空串。
+- 其余字段与 `--json` 同源同值；`months` 按 `days` 的先后顺序分组，月内保持原有日序。
+- `--format json|yaml` 的键集 = 模板正文静态引用路径 + `templateName` / `templateVersion`；未引用字段不输出，数组保长度（对象元素无引用输出 `{}`），不承诺跨模板或跨版本稳定。
 
 `report template` 子命令：
 
@@ -252,10 +266,12 @@ work-report report --template standup --format yaml --no-clipboard
 
 失败一律报错、不退让：模板不存在退 5；静态校验失败退 6；渲染期诊断退 7；模板文件读写与数据层错误同为退 3；`--json` 与 `--template`、`--view` 与 `--template` 互斥，退 2；显式 `--format` 但无 `--template` 也退 2。非交互环境删除模板未加 `--yes` 退 2；`edit` 中编辑器非零退出（含 `:cq`、Ctrl-C 之外的取消）视为放弃：不落盘、原模板不变、草稿保留并提示路径、退 0，真正收到 SIGINT 仍为 130。
 
-模板 JSON 与 `--json` 的关系：两者同源（同一份白名单数据）但属于两套契约。
+`--format json|yaml` 跳过正文静态校验：路径、类型与 i18n 问题只在 stderr 提示，退出码不变；语法与元数据错误仍退 6。`template validate` 与 `--format text` 始终做完整正文校验。
 
-- `--json`：带 `schemaVersion`，不含 `templateName` / `templateVersion`。
-- 模板 `--format json|yaml`：强制带 `templateName` 与 `templateVersion`，**不含 `schemaVersion`**；模板正文不可引用这两个保留键（静态校验已拦截）。
+模板 JSON 与 `--json` 的关系：两者同源，但属于两套契约，模板产物随正文变化。
+
+- `--json`：带 `schemaVersion: 1`，字段固定，不含 `templateName` / `templateVersion`。
+- 模板 `--format json|yaml`：强制带 `templateName` 与 `templateVersion`，**不含 `schemaVersion`**（正文引用也不输出）；键集由正文静态引用决定，数组保长度，展示字段随 `--lang` 变化。模板正文不可引用两个保留键（静态校验已拦截）。
 - 脚本判定：有 `schemaVersion` 按 `--json` 契约解析；有 `templateName` 按模板产物解析；两者都没有或同时出现视为异常。
 
 #### 统计口径

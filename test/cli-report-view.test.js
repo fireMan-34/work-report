@@ -158,7 +158,7 @@ test("im 视图仅在 --show-noise 时输出去噪标签", () => {
   }
 });
 
-test("weekly 视图输出摘要、按天分段与连续编号", () => {
+test("weekly 视图输出摘要、按天分段且每天从 1 重新编号", () => {
   const dir = prepareWeekly();
   try {
     const result = support.runCli(dir, [
@@ -178,8 +178,8 @@ test("weekly 视图输出摘要、按天分段与连续编号", () => {
         "2. w1\r\n" +
         "3. w2\r\n" +
         "12-17 周四\r\n" +
-        "4. n2\r\n" +
-        "5. w3\r\n",
+        "1. n2\r\n" +
+        "2. w3\r\n",
     );
 
     const single = support.runCli(dir, [
