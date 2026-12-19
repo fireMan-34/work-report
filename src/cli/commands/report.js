@@ -3,11 +3,13 @@ const path = require("node:path");
 
 const { getRepoName, inspectCandidates, listCommits, resolveProjectIdentity } = require("../../infra/git");
 const { formatCreatedAt, readData } = require("../../infra/store");
+const { TemplateStoreError } = require("../../infra/templates");
 const { classifyCommits } = require("../../domain/classify");
 const { CODES, emitDiagnostic } = require("../../domain/diagnostics");
 const { PERIOD_USAGE, resolveRequestedPeriod } = require("../../domain/period");
 const { buildReportJson } = require("../../domain/report-json");
 const { buildReportModel } = require("../../domain/report-model");
+const { serializeTemplateData } = require("../../domain/template/serialize");
 const {
   DEFAULT_VIEW,
   buildFoldedHint,
@@ -16,8 +18,15 @@ const {
 } = require("../../domain/views");
 const { t } = require("../../i18n");
 const { withLangOption } = require("../lang");
+const {
+  buildTemplatePayload,
+  loadValidatedTemplate,
+  registerReportTemplateCommand,
+  renderTemplateDocument,
+} = require("./report-template");
 
 const CLIPBOARD_TIMEOUT = 3000;
+const TEMPLATE_FORMATS = ["text", "json", "yaml"];
 
 // clipboardy 为 ESM 包，CommonJS 中动态导入，并用真实超时兜底
 async function copyToClipboard(text) {
@@ -34,6 +43,19 @@ async function copyToClipboard(text) {
     ]);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+// 模板校验/渲染诊断统一写 stderr，避免污染模板正文
+function printTemplateDiagnostics(diagnostics) {
+  for (const diagnostic of diagnostics || []) {
+    console.error(
+      t("template.validate.diagnostic", {
+        line: diagnostic.line,
+        column: diagnostic.column,
+        message: diagnostic.message,
+      }),
+    );
   }
 }
 
@@ -89,6 +111,21 @@ async function shortlistCommits(
   };
 }
 
+// 三路输出分派：只看显式传入的选项，默认值（--view plain、--format text）不触发冲突
+function resolveOutputMode(options, command) {
+  const explicit = (name) => command.getOptionValueSource(name) === "cli";
+  const hasTemplate = explicit("template");
+
+  if (options.json && explicit("view")) return { error: "report.error.jsonViewConflict" };
+  if (options.json && hasTemplate) return { error: "report.error.jsonTemplateConflict" };
+  if (explicit("view") && hasTemplate) return { error: "report.error.viewTemplateConflict" };
+  if (explicit("format") && !hasTemplate) return { error: "report.error.formatNeedsTemplate" };
+
+  if (hasTemplate) return { mode: "template" };
+  if (options.json) return { mode: "json" };
+  return { mode: "view" };
+}
+
 function registerReportCommand(program) {
   const command = program
     .command("report")
@@ -102,17 +139,28 @@ function registerReportCommand(program) {
     .option("--no-classify", t("report.option.noClassify"))
     .option("--view <name>", t("report.option.view"), DEFAULT_VIEW)
     .option("--json", t("report.option.json"))
+    .option("--template <name>", t("report.option.template"))
+    .option("--format <format>", t("report.option.format"), "text")
     .addHelpText("after", t("report.helpExamples"));
 
+  registerReportTemplateCommand(command);
+
   withLangOption(command).action(async (period, options) => {
-      if (options.json && command.getOptionValueSource("view") === "cli") {
-        console.error(t("report.error.jsonViewConflict"));
+      const output = resolveOutputMode(options, command);
+      if (output.error) {
+        console.error(t(output.error));
         process.exitCode = 2;
         return;
       }
 
       if (!isSupportedView(options.view)) {
         console.error(t("report.error.invalidView", { value: options.view }));
+        process.exitCode = 2;
+        return;
+      }
+
+      if (output.mode === "template" && !TEMPLATE_FORMATS.includes(options.format)) {
+        console.error(t("report.error.invalidFormat", { value: options.format }));
         process.exitCode = 2;
         return;
       }
@@ -193,12 +241,15 @@ function registerReportCommand(program) {
 
         // git log 默认新提交在前，日报按时间正序输出
         const commits = result.commits.slice().reverse();
+        // JSON 始终携带噪音；模板只在 --show-noise 时把噪音放进数据
+        const includeNoise =
+          output.mode === "json" || (output.mode === "template" && Boolean(options.showNoise));
         const shortlist = await shortlistCommits(
           projectPath,
           commits,
           options,
           folded,
-          options.json,
+          includeNoise,
           warnings,
         );
         if (shortlist.failed) {
@@ -236,9 +287,9 @@ function registerReportCommand(program) {
 
       const hasContent = model.stats.noteCount > 0 || model.stats.commitCount > 0;
 
-      // 折叠计数只在默认折叠的文本视图提示；--json 与 --stdout 保持输出纯净
+      // 折叠计数只在默认折叠的文本视图提示；--json、模板与 --stdout 保持输出纯净
       const foldedHint =
-        !options.json && !options.showNoise && model.stats.foldedCount > 0
+        output.mode === "view" && !options.showNoise && model.stats.foldedCount > 0
           ? buildFoldedHint(model)
           : "";
       const printFoldedHint = () => {
@@ -250,8 +301,8 @@ function registerReportCommand(program) {
         }
       };
 
-      // 空数据不生成日报、不碰剪贴板，直接给出下一步；JSON 始终输出完整对象
-      if (!options.json && !hasContent) {
+      // 空数据不生成日报、不碰剪贴板；JSON 与模板自行决定空数据输出
+      if (output.mode === "view" && !hasContent) {
         const label = isDefault
           ? t("report.emptyToday")
           : t("report.emptyRange", {
@@ -269,9 +320,43 @@ function registerReportCommand(program) {
         return;
       }
 
-      if (options.json) {
+      if (output.mode === "json") {
         const payload = buildReportJson({ model, data, projects });
         process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+      } else if (output.mode === "template") {
+        let template;
+        let document;
+        try {
+          template = loadValidatedTemplate(options.template, { cwd: process.cwd() });
+          // json/yaml 只序列化模板数据，不执行模板正文，字段值不做任何格式化
+          document =
+            options.format === "text"
+              ? renderTemplateDocument(template, { model, data, projects })
+              : serializeTemplateData(
+                  buildTemplatePayload(template, { model, data, projects }),
+                  options.format,
+                );
+        } catch (error) {
+          if (!(error instanceof TemplateStoreError)) throw error;
+          printTemplateDiagnostics(error.diagnostics);
+          console.error(t("common.errorPrefix", { message: error.message }));
+          process.exitCode = error.exitCode;
+          return;
+        }
+
+        process.stdout.write(document);
+
+        // 只有 text 走剪贴板；json/yaml 是数据产物，不复制
+        if (options.format === "text" && options.clipboard && !options.stdout) {
+          try {
+            await copyToClipboard(document);
+            console.error(t("report.copied"));
+          } catch (error) {
+            degraded = true;
+            console.error(`⚠️  ${t("report.error.copyFailed", { message: (error && error.message) || error })}`);
+            console.error(t("report.error.copyFailedHint"));
+          }
+        }
       } else {
         const report = renderView(options.view, {
           model,
@@ -308,3 +393,4 @@ function registerReportCommand(program) {
 }
 
 exports.registerReportCommand = registerReportCommand;
+exports.resolveOutputMode = resolveOutputMode;
