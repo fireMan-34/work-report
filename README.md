@@ -112,7 +112,7 @@ work-report note remove 1             # 1 是 note list 中的第一行
 笔记正文可以是多行：在 shell 中用引号包含换行符即可写入，行内不做 `- ` 剥离或转义。渲染规则如下：
 
 - 首行保持原样，不加缩进。
-- 续行缩进到该行正文的起始列：`plain` / `weekly` 取编号宽度（1–9 项 3 空格、≥10 项 4 空格），`im` 为 2 空格，内置 `daily` / `standup` 模板取前缀宽度（zh 10 空格、en 17 空格）。
+- 续行缩进到该行正文的起始列：`plain` / `weekly` 取编号宽度，即编号位数 + 2（1–9 项 3 空格、10–99 项 4 空格、100 项及以上 5 空格），`im` 为 2 空格，内置 `daily` / `standup` 模板取前缀宽度（zh 10 空格、en 17 空格）。
 - 纯空白行会被清空（不只是不补缩进），行尾空格与制表符原样保留。
 - `plain` / `im` / `weekly` 保留空行；模板声明 `{{!@trim lines}}` 时会删除空行。
 - `--json` 与模板 `--format json|yaml` 的 `content` 保持原文，不加缩进。
@@ -445,7 +445,7 @@ work-report report --lang zh-CN              # 覆盖环境变量
 git clone https://github.com/fireMan-34/work-report.git
 cd work-report
 npm ci
-npm test                 # node --test，当前 262 条
+npm test                 # node --test，当前 325 条
 npm run work-report -- --help
 ```
 

@@ -136,3 +136,26 @@ test("note remove 回显被删内容与记录时间", () => {
     support.cleanup(dir);
   }
 });
+
+test("note add -- 写入以 - 开头的内容，缺 -- 时按未知选项退 1", () => {
+  const dir = support.createSandbox();
+  try {
+    const ok = support.runCli(dir, ["note", "add", "--", "- 依赖排查"]);
+    assert.strictEqual(ok.status, 0, ok.stderr);
+    assert.ok(ok.stdout.includes("笔记添加成功"), ok.stdout);
+    assert.deepStrictEqual(
+      support.readMeta(dir).notes.map((note) => note.content),
+      ["- 依赖排查"],
+    );
+
+    const blocked = support.runCli(dir, ["note", "add", "- 依赖排查"]);
+    assert.strictEqual(blocked.status, 1);
+    assert.ok(blocked.stderr.includes("unknown option"), blocked.stderr);
+    assert.deepStrictEqual(
+      support.readMeta(dir).notes.map((note) => note.content),
+      ["- 依赖排查"],
+    );
+  } finally {
+    support.cleanup(dir);
+  }
+});

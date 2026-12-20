@@ -668,3 +668,85 @@ test("weekly 视图：笔记续行按编号宽度缩进，提交行不动", () =
       "3. c\r\n",
   );
 });
+
+test("plain 区间：S2/S5/S6 续行缩进与提交行原样", () => {
+  const model = modelOf({
+    period: { kind: "range", startDate: "2026-12-15", endDate: "2026-12-17", days: 3 },
+    days: [
+      day(
+        "2026-12-15",
+        [
+          { order: 1, content: S2 },
+          { order: 2, content: S5 },
+        ],
+        [{ order: 3, title: "w1", tag: "", noiseKind: null }],
+      ),
+      day("2026-12-17", [{ order: 4, content: S6 }]),
+    ],
+  });
+
+  assert.strictEqual(
+    renderRangeReport(toRangeReportInput(model, "T")),
+    "T\r\n【2026-12-15】\r\n" +
+      "1. 首行\n     - 子级符号\r\n" +
+      "2. 尾空格  \n   下一行\t\r\n" +
+      "3. w1\r\n" +
+      "【2026-12-17】\r\n" +
+      "1. CRLF\n   - X\r\n",
+  );
+});
+
+const MATRIX = [S1, S2, S3, S4, S5, S6];
+
+function multilineModel() {
+  return buildReportModel({
+    period: { kind: "day", startDate: "2026-12-15", endDate: "2026-12-15", days: 1 },
+    notes: MATRIX.map((content, index) => ({
+      date: "2026-12-15",
+      content,
+      createdAt: `2026-12-15T08:0${index}:00+08:00`,
+    })),
+    projects: [
+      {
+        name: "p",
+        commits: [
+          {
+            hash: "h1",
+            subject: "c",
+            committerDate: "2026-12-15T12:00:00+08:00",
+            tag: "",
+            noiseKind: null,
+          },
+        ],
+      },
+    ],
+  });
+}
+
+test("im 视图：S1–S6 全量续行缩进 2，提交行不动", () => {
+  assert.strictEqual(
+    renderIm(multilineModel()),
+    "12-15 工作日报\r\n" +
+      "- 第一行\n  - 子项一\n  - 子项二\r\n" +
+      "- 首行\n    - 子级符号\r\n" +
+      "- - 首行列表符\r\n" +
+      "- A\n\n  - B\n  - C\r\n" +
+      "- 尾空格  \n  下一行\t\r\n" +
+      "- CRLF\n  - X\r\n" +
+      "- [p] c\r\n",
+  );
+});
+
+test("weekly 视图：S1–S6 全量续行按编号宽度缩进，提交行不动", () => {
+  assert.strictEqual(
+    renderWeekly({ model: multilineModel(), title: "T" }),
+    "T\r\n共 1 天有记录：6 条笔记，1 条提交\r\n12-15 周二\r\n" +
+      "1. 第一行\n   - 子项一\n   - 子项二\r\n" +
+      "2. 首行\n     - 子级符号\r\n" +
+      "3. - 首行列表符\r\n" +
+      "4. A\n\n   - B\n   - C\r\n" +
+      "5. 尾空格  \n   下一行\t\r\n" +
+      "6. CRLF\n   - X\r\n" +
+      "7. c\r\n",
+  );
+});
