@@ -2,9 +2,10 @@
 
 > 全局工作记录工具：Git 追踪 + 工作笔记 + 日报生成
 
-[![Version](https://img.shields.io/badge/version-2.8.0-blue.svg)](https://www.npmjs.com/package/@fireman34/work-report)
+[![Version](https://img.shields.io/badge/version-2.9.0-blue.svg)](https://www.npmjs.com/package/@fireman34/work-report)
 [![CI](https://github.com/fireMan-34/work-report/actions/workflows/ci.yml/badge.svg)](https://github.com/fireMan-34/work-report/actions/workflows/ci.yml)
 
+2.9.0：多行笔记续行按正文起始列缩进（plain / im / weekly 与内置模板 text）
 2.8.0：note 行前缀与模板空行清理（{{!@trim lines}}）
 2.7.0：空主题提交在报告与内置模板中显示占位词（无主题 / No subject）
 
@@ -101,11 +102,20 @@ work-report identity whoami
 ```bash
 work-report note add "完成了用户登录模块开发"
 work-report note add 修复 登录 超时    # 多词自动以空格拼接
+work-report note add -- "- 依赖排查"   # 以 - 开头必须加 --，否则 commander 报 unknown option 并退 1
 work-report note list
 work-report note remove 1             # 1 是 note list 中的第一行
 ```
 
 笔记写入时记录 `id`（毫秒时间戳）、`createdAt`（带时区偏移的 ISO 时间）、`date`（本地日期 `YYYY-MM-DD`）、`time`（本地时间）与 `content`。
+
+笔记正文可以是多行：在 shell 中用引号包含换行符即可写入，行内不做 `- ` 剥离或转义。渲染规则如下：
+
+- 首行保持原样，不加缩进。
+- 续行缩进到该行正文的起始列：`plain` / `weekly` 取编号宽度，即编号位数 + 2（1–9 项 3 空格、10–99 项 4 空格、100 项及以上 5 空格），`im` 为 2 空格，内置 `daily` / `standup` 模板取前缀宽度（zh 10 空格、en 17 空格）。
+- 纯空白行会被清空（不只是不补缩进），行尾空格与制表符原样保留。
+- `plain` / `im` / `weekly` 保留空行；模板声明 `{{!@trim lines}}` 时会删除空行。
+- `--json` 与模板 `--format json|yaml` 的 `content` 保持原文，不加缩进。
 
 ### 生成报告
 
@@ -270,7 +280,7 @@ work-report report --template standup --format yaml --no-clipboard
 
 内置 `daily` / `standup` 模板已处理空主题：提交主题为空时分别输出 `项目：（无主题）` 与 `（无主题）`；自定义模板输出由正文决定，`{{subject}}` 仍为空串，不自动兜底。
 
-内置 `daily` / `standup` 的笔记行前缀来自公开键 `report.note.line`，只作用于笔记行，提交行不变；`plain` 视图与 `--json` 输出不带该前缀；模板数据版本仍为 1。
+内置 `daily` / `standup` 的笔记行前缀来自公开键 `report.note.line`，只作用于笔记行，提交行不变；`plain` 视图与 `--json` 输出不带该前缀；模板数据版本仍为 1。多行笔记的续行在上述前缀的正文起始列对齐（zh 10 空格、en 17 空格），完整规则见「工作笔记」。
 
 2.8.0 内置模板启用 trim 后不支持降级到 2.7.0（旧引擎读新模板会因缺键退 6）。
 
@@ -435,7 +445,7 @@ work-report report --lang zh-CN              # 覆盖环境变量
 git clone https://github.com/fireMan-34/work-report.git
 cd work-report
 npm ci
-npm test                 # node --test，当前 262 条
+npm test                 # node --test，当前 325 条
 npm run work-report -- --help
 ```
 
@@ -448,3 +458,4 @@ npm run work-report -- --help
 - 日期归类使用本地时区，跨时区团队的提交可能落在不同日期。
 - 噪音识别是启发式推断，对冲突取一边、squash/rebase 场景保持保守（保留原提交）。
 - 无服务端与云端同步，多机使用需要自行同步数据文件。
+- 浅克隆工作区不得直接推送：按推送协议需先补全历史（`git fetch --unshallow`，或 `--deepen` 到足够深度）再推送；不补全时改走 bundle 或人工路径。

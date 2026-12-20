@@ -1065,3 +1065,334 @@ test("loadValidatedTemplate 同一缓存按 checkBody 过滤，text/json 不串�
     support.cleanup(cwd);
   }
 });
+
+const MULTI_S1 = "第一行\n- 子项一\n- 子项二";
+const MULTI_S4 = "A\n\n- B\n- C";
+
+// 多行笔记夹具：提交与 prepareTemplateRepo 一致，只有笔记正文换成多行
+function prepareMultilineNoteRepo(notes) {
+  const dir = support.createSandbox();
+  support.initGitRepo(dir, { author: "Alice", email: "alice@example.com", remote: REMOTE });
+  support.commit(dir, "a.txt", "补冒烟测试", "2026-12-15T09:00:00+08:00");
+  support.commit(dir, "b.txt", "feat: update workspace", "2026-12-16T10:00:00+08:00");
+  support.runCli(dir, ["git", "add"]);
+
+  const meta = support.readMeta(dir);
+  meta.notes = notes.map((note, index) => ({
+    id: index + 1,
+    createdAt: `2026-12-${note.day}T08:00:00+08:00`,
+    date: `2026-12-${note.day}`,
+    time: "08:00:00",
+    content: note.content,
+  }));
+  support.writeMeta(dir, meta);
+  return dir;
+}
+
+test("内置 daily/standup 多行笔记续行对齐正文起始列（zh 10）", () => {
+  const dir = prepareMultilineNoteRepo([
+    { day: "15", content: MULTI_S1 },
+    { day: "16", content: "补用例" },
+  ]);
+  const pad = " ".repeat(10);
+  try {
+    const daily = support.runCli(dir, ["report", RANGE, "--template", "daily", "--stdout"]);
+    assert.strictEqual(daily.status, 0, daily.stderr);
+    assert.strictEqual(
+      daily.stdout,
+      "工作日报 2026-12-15\n## 2026-12-15\n- 非代码工作内容：第一行\n" +
+        `${pad}- 子项一\n${pad}- 子项二\n- work-report：补冒烟测试\n` +
+        "## 2026-12-16\n- 非代码工作内容：补用例\n- work-report：feat: update workspace\n",
+    );
+
+    const standup = support.runCli(dir, ["report", RANGE, "--template", "standup", "--stdout"]);
+    assert.strictEqual(standup.status, 0, standup.stderr);
+    assert.strictEqual(
+      standup.stdout,
+      "站会速览 2026-12-15 ~ 2026-12-16\n2026-12-15\n- 非代码工作内容：第一行\n" +
+        `${pad}- 子项一\n${pad}- 子项二\n- 补冒烟测试\n` +
+        "2026-12-16\n- 非代码工作内容：补用例\n- feat: update workspace\n",
+    );
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("内置模板 --lang en 时多行笔记续行对齐到 17 列", () => {
+  const dir = prepareMultilineNoteRepo([{ day: "15", content: MULTI_S1 }]);
+  const pad = " ".repeat(17);
+  try {
+    const daily = support.runCli(dir, [
+      "report",
+      RANGE_DAY,
+      "--template",
+      "daily",
+      "--stdout",
+      "--lang",
+      "en",
+    ]);
+    assert.strictEqual(daily.status, 0, daily.stderr);
+    assert.strictEqual(
+      daily.stdout,
+      "工作日报 2026-12-15\n## 2026-12-15\n- Non-code work: 第一行\n" +
+        `${pad}- 子项一\n${pad}- 子项二\n- work-report：补冒烟测试\n`,
+    );
+
+    const standup = support.runCli(dir, [
+      "report",
+      RANGE_DAY,
+      "--template",
+      "standup",
+      "--stdout",
+      "--lang",
+      "en",
+    ]);
+    assert.strictEqual(standup.status, 0, standup.stderr);
+    assert.strictEqual(
+      standup.stdout,
+      "站会速览 2026-12-15 ~ 2026-12-15\n2026-12-15\n- Non-code work: 第一行\n" +
+        `${pad}- 子项一\n${pad}- 子项二\n- 补冒烟测试\n`,
+    );
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("S4 多行笔记在 trim lines 下删除空行，只保留对齐后的续行", () => {
+  const dir = prepareMultilineNoteRepo([{ day: "15", content: MULTI_S4 }]);
+  try {
+    const daily = support.runCli(dir, ["report", RANGE_DAY, "--template", "daily", "--stdout"]);
+    assert.strictEqual(daily.status, 0, daily.stderr);
+    assert.strictEqual(
+      daily.stdout,
+      "工作日报 2026-12-15\n## 2026-12-15\n- 非代码工作内容：A\n" +
+        `${" ".repeat(10)}- B\n${" ".repeat(10)}- C\n- work-report：补冒烟测试\n`,
+    );
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("--format json/yaml 的 content 保持多行原文，不做续行缩进", () => {
+  const dir = prepareMultilineNoteRepo([{ day: "15", content: MULTI_S1 }]);
+  try {
+    const json = support.runCli(dir, [
+      "report",
+      RANGE_DAY,
+      "--template",
+      "daily",
+      "--format",
+      "json",
+    ]);
+    assert.strictEqual(json.status, 0, json.stderr);
+    const jsonData = JSON.parse(json.stdout);
+    const jsonNote = jsonData.days[0].items.find((item) => "content" in item);
+    assert.strictEqual(jsonNote.content, MULTI_S1);
+
+    const yaml = support.runCli(dir, [
+      "report",
+      RANGE_DAY,
+      "--template",
+      "daily",
+      "--format",
+      "yaml",
+    ]);
+    assert.strictEqual(yaml.status, 0, yaml.stderr);
+    const yamlNote = parseYaml(yaml.stdout).days[0].items.find((item) => "content" in item);
+    assert.strictEqual(yamlNote.content, MULTI_S1);
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+const MATRIX_NOTES = [
+  { day: "15", content: "第一行\n- 子项一\n- 子项二" },
+  { day: "15", content: "首行\n  - 子级符号" },
+  { day: "15", content: "- 首行列表符" },
+  { day: "16", content: "A\n\n- B\n- C" },
+  { day: "16", content: "尾空格  \n下一行\t" },
+  { day: "16", content: "CRLF\r\n- X" },
+];
+
+function matrixNotesRepo() {
+  return prepareMultilineNoteRepo(MATRIX_NOTES);
+}
+
+test("内置 daily/standup 的 S1–S6 全量续行缩进（zh 10）", () => {
+  const dir = matrixNotesRepo();
+  const pad = " ".repeat(10);
+  const tailSpaces = "尾空格" + " ".repeat(2);
+  try {
+    const daily = support.runCli(dir, ["report", RANGE, "--template", "daily", "--stdout"]);
+    assert.strictEqual(daily.status, 0, daily.stderr);
+    assert.strictEqual(
+      daily.stdout,
+      [
+        "工作日报 2026-12-15",
+        "## 2026-12-15",
+        `- 非代码工作内容：第一行`,
+        `${pad}- 子项一`,
+        `${pad}- 子项二`,
+        `- 非代码工作内容：首行`,
+        `${pad}  - 子级符号`,
+        `- 非代码工作内容：- 首行列表符`,
+        `- work-report：补冒烟测试`,
+        "## 2026-12-16",
+        `- 非代码工作内容：A`,
+        `${pad}- B`,
+        `${pad}- C`,
+        `- 非代码工作内容：${tailSpaces}`,
+        `${pad}下一行\t`,
+        `- 非代码工作内容：CRLF`,
+        `${pad}- X`,
+        `- work-report：feat: update workspace`,
+        "",
+      ].join("\n"),
+    );
+
+    const standup = support.runCli(dir, ["report", RANGE, "--template", "standup", "--stdout"]);
+    assert.strictEqual(standup.status, 0, standup.stderr);
+    assert.strictEqual(
+      standup.stdout,
+      [
+        "站会速览 2026-12-15 ~ 2026-12-16",
+        "2026-12-15",
+        `- 非代码工作内容：第一行`,
+        `${pad}- 子项一`,
+        `${pad}- 子项二`,
+        `- 非代码工作内容：首行`,
+        `${pad}  - 子级符号`,
+        `- 非代码工作内容：- 首行列表符`,
+        `- 补冒烟测试`,
+        "2026-12-16",
+        `- 非代码工作内容：A`,
+        `${pad}- B`,
+        `${pad}- C`,
+        `- 非代码工作内容：${tailSpaces}`,
+        `${pad}下一行\t`,
+        `- 非代码工作内容：CRLF`,
+        `${pad}- X`,
+        `- feat: update workspace`,
+        "",
+      ].join("\n"),
+    );
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("内置 daily/standup 的 S1–S6 全量续行缩进（en 17）", () => {
+  const dir = matrixNotesRepo();
+  const pad = " ".repeat(17);
+  const tailSpaces = "尾空格" + " ".repeat(2);
+  try {
+    const daily = support.runCli(dir, [
+      "report",
+      RANGE,
+      "--template",
+      "daily",
+      "--stdout",
+      "--lang",
+      "en",
+    ]);
+    assert.strictEqual(daily.status, 0, daily.stderr);
+    assert.strictEqual(
+      daily.stdout,
+      [
+        "工作日报 2026-12-15",
+        "## 2026-12-15",
+        `- Non-code work: 第一行`,
+        `${pad}- 子项一`,
+        `${pad}- 子项二`,
+        `- Non-code work: 首行`,
+        `${pad}  - 子级符号`,
+        `- Non-code work: - 首行列表符`,
+        `- work-report：补冒烟测试`,
+        "## 2026-12-16",
+        `- Non-code work: A`,
+        `${pad}- B`,
+        `${pad}- C`,
+        `- Non-code work: ${tailSpaces}`,
+        `${pad}下一行\t`,
+        `- Non-code work: CRLF`,
+        `${pad}- X`,
+        `- work-report：feat: update workspace`,
+        "",
+      ].join("\n"),
+    );
+
+    const standup = support.runCli(dir, [
+      "report",
+      RANGE,
+      "--template",
+      "standup",
+      "--stdout",
+      "--lang",
+      "en",
+    ]);
+    assert.strictEqual(standup.status, 0, standup.stderr);
+    assert.strictEqual(
+      standup.stdout,
+      [
+        "站会速览 2026-12-15 ~ 2026-12-16",
+        "2026-12-15",
+        `- Non-code work: 第一行`,
+        `${pad}- 子项一`,
+        `${pad}- 子项二`,
+        `- Non-code work: 首行`,
+        `${pad}  - 子级符号`,
+        `- Non-code work: - 首行列表符`,
+        `- 补冒烟测试`,
+        "2026-12-16",
+        `- Non-code work: A`,
+        `${pad}- B`,
+        `${pad}- C`,
+        `- Non-code work: ${tailSpaces}`,
+        `${pad}下一行\t`,
+        `- Non-code work: CRLF`,
+        `${pad}- X`,
+        `- feat: update workspace`,
+        "",
+      ].join("\n"),
+    );
+  } finally {
+    support.cleanup(dir);
+  }
+});
+
+test("模板 --format json|yaml 的 S1–S6 content 全部保持原文", () => {
+  const dir = matrixNotesRepo();
+  try {
+    const json = support.runCli(dir, [
+      "report",
+      RANGE,
+      "--template",
+      "daily",
+      "--format",
+      "json",
+    ]);
+    assert.strictEqual(json.status, 0, json.stderr);
+    const jsonContents = JSON.parse(json.stdout)
+      .days.flatMap((day) => day.items)
+      .filter((item) => "content" in item)
+      .map((item) => item.content);
+    assert.deepStrictEqual(jsonContents, MATRIX_NOTES.map((note) => note.content));
+
+    const yaml = support.runCli(dir, [
+      "report",
+      RANGE,
+      "--template",
+      "daily",
+      "--format",
+      "yaml",
+    ]);
+    assert.strictEqual(yaml.status, 0, yaml.stderr);
+    const yamlContents = parseYaml(yaml.stdout)
+      .days.flatMap((day) => day.items)
+      .filter((item) => "content" in item)
+      .map((item) => item.content);
+    assert.deepStrictEqual(yamlContents, MATRIX_NOTES.map((note) => note.content));
+  } finally {
+    support.cleanup(dir);
+  }
+});

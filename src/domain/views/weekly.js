@@ -1,5 +1,6 @@
 // weekly 视图：按天分段，每天从 1 重新编号，段内笔记先于提交
 const { NEXT_LINE } = require("../../../constants");
+const { indentContinuation } = require("../note-text");
 const {
   commitSuffix,
   subjectPlaceholder,
@@ -30,7 +31,8 @@ function renderWeekly({ model, title }) {
     lines.push(`${day.date.slice(5)} ${weekdayLabel(day.date)}`);
     for (const note of notes) {
       index += 1;
-      lines.push(`${index}. ${note.content}`);
+      const prefix = `${index}. `;
+      lines.push(`${prefix}${indentContinuation(note.content, prefix.length)}`);
     }
     for (const commit of commits) {
       index += 1;

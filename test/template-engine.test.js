@@ -1249,3 +1249,138 @@ test("selectTemplateData 空选择只留两个保留键，缺值不写键", () =
     { templateName: "mine", days: [{}] },
   );
 });
+
+const M1 = "第一行\n- 子项一\n- 子项二";
+const M2 = "首行\n  - 子级符号";
+const M3 = "- 首行列表符";
+const M4 = "A\n\n- B\n- C";
+const M5 = "尾空格  \n下一行\t";
+const M6 = "CRLF\r\n- X";
+
+// 与内置模板同构的 note 行：列表符号留在模板字面，整行走 i18n 键
+const NOTE_TEMPLATE = [
+  "{{!@version 1}}",
+  '{{#each days}}{{#each items}}- {{#if content}}{{#i18n "report.note.line" content=content}}{{/if}}{{#if subject}}{{subject}}{{/if}}',
+  "{{/each}}{{/each}}",
+].join("\n");
+
+function renderNote(content, options = {}) {
+  const result = validateTemplate(NOTE_TEMPLATE);
+  assert.strictEqual(result.ok, true, JSON.stringify(result.diagnostics));
+  return renderTemplate(
+    result.ast,
+    { days: [{ date: "2026-12-15", items: [{ type: "note", content }] }] },
+    { t: i18n.t, ...options },
+  ).text;
+}
+
+test("模板续行缩进默认关闭：多行 content 逐字节原样输出", () => {
+  const before = i18n.getLocale();
+  try {
+    i18n.setLocale("zh-CN");
+    assert.strictEqual(renderNote(M1), "- 非代码工作内容：第一行\n- 子项一\n- 子项二\n");
+  } finally {
+    i18n.setLocale(before);
+  }
+});
+
+test("模板续行缩进：zh 正文起始列 10，覆盖 S1–S6", () => {
+  const before = i18n.getLocale();
+  const options = { continuationIndentKeys: ["report.note.line"] };
+  const pad = " ".repeat(10);
+  try {
+    i18n.setLocale("zh-CN");
+    assert.strictEqual(
+      renderNote(M1, options),
+      `- 非代码工作内容：第一行\n${pad}- 子项一\n${pad}- 子项二\n`,
+    );
+    assert.strictEqual(renderNote(M2, options), `- 非代码工作内容：首行\n${pad}  - 子级符号\n`);
+    assert.strictEqual(renderNote(M3, options), "- 非代码工作内容：- 首行列表符\n");
+    assert.strictEqual(renderNote(M4, options), `- 非代码工作内容：A\n\n${pad}- B\n${pad}- C\n`);
+    assert.strictEqual(renderNote(M5, options), `- 非代码工作内容：尾空格  \n${pad}下一行\t\n`);
+    assert.strictEqual(renderNote(M6, options), `- 非代码工作内容：CRLF\n${pad}- X\n`);
+  } finally {
+    i18n.setLocale(before);
+  }
+});
+
+test("模板续行缩进：en 正文起始列 17，S1 续行对齐", () => {
+  const before = i18n.getLocale();
+  try {
+    i18n.setLocale("en");
+    assert.strictEqual(
+      renderNote(M1, { continuationIndentKeys: ["report.note.line"] }),
+      `- Non-code work: 第一行\n${" ".repeat(17)}- 子项一\n${" ".repeat(17)}- 子项二\n`,
+    );
+  } finally {
+    i18n.setLocale(before);
+  }
+});
+
+test("模板续行缩进：列号随模板行首缩进整体平移", () => {
+  const source =
+    '{{#each days}}{{#each items}}    - {{#i18n "report.note.line" content=content}}{{/each}}{{/each}}';
+  const result = validateTemplate(source);
+  assert.strictEqual(result.ok, true, JSON.stringify(result.diagnostics));
+
+  const before = i18n.getLocale();
+  try {
+    i18n.setLocale("zh-CN");
+    const text = renderTemplate(
+      result.ast,
+      { days: [{ date: "2026-12-15", items: [{ type: "note", content: M1 }] }] },
+      { t: i18n.t, continuationIndentKeys: ["report.note.line"] },
+    ).text;
+    assert.strictEqual(text, `    - 非代码工作内容：第一行\n${" ".repeat(14)}- 子项一\n${" ".repeat(14)}- 子项二`);
+  } finally {
+    i18n.setLocale(before);
+  }
+});
+
+test("模板续行缩进：未命中键或非字符串参数不改写", () => {
+  const source = '{{#each days}}{{#i18n "report.foldedHint" count=stats.noteCount summary=date}}{{/each}}';
+  const result = validateTemplate(source);
+  assert.strictEqual(result.ok, true, JSON.stringify(result.diagnostics));
+
+  const payload = {
+    days: [{ date: "A\nB", items: [] }],
+    stats: { noteCount: 2, commitCount: 1 },
+  };
+  const before = i18n.getLocale();
+  try {
+    i18n.setLocale("zh-CN");
+    assert.strictEqual(
+      renderTemplate(result.ast, payload, {
+        t: i18n.t,
+        continuationIndentKeys: ["report.note.line"],
+      }).text,
+      "已折叠 2 条噪音：A\nB（用 work-report report --show-noise 查看）",
+    );
+  } finally {
+    i18n.setLocale(before);
+  }
+});
+
+test("模板续行缩进：trim lines 删除多行笔记的纯空白行", () => {
+  const source = [
+    "{{!@version 1}}",
+    "{{!@trim lines}}",
+    '{{#each days}}{{#each items}}- {{#if content}}{{#i18n "report.note.line" content=content}}{{/if}}',
+    "{{/each}}{{/each}}",
+  ].join("\n");
+  const result = validateTemplate(source);
+  assert.strictEqual(result.ok, true, JSON.stringify(result.diagnostics));
+
+  const before = i18n.getLocale();
+  try {
+    i18n.setLocale("zh-CN");
+    const text = renderTemplate(
+      result.ast,
+      { days: [{ date: "2026-12-15", items: [{ type: "note", content: M4 }] }] },
+      { t: i18n.t, continuationIndentKeys: ["report.note.line"] },
+    ).text;
+    assert.strictEqual(text, `- 非代码工作内容：A\n${" ".repeat(10)}- B\n${" ".repeat(10)}- C\n`);
+  } finally {
+    i18n.setLocale(before);
+  }
+});

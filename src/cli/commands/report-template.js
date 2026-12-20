@@ -155,8 +155,13 @@ function buildSerializablePayload(template, facts) {
   return pruned;
 }
 
+// 文本模板里笔记整行为 i18n 键，续行按正文起始列对齐；json/yaml 是数据产物，不受影响
+const CONTINUATION_INDENT_KEYS = ["report.note.line"];
+
 function renderTemplateDocument(template, facts) {
-  const result = renderTemplate(template.ast, buildTemplatePayload(template, facts));
+  const result = renderTemplate(template.ast, buildTemplatePayload(template, facts), {
+    continuationIndentKeys: CONTINUATION_INDENT_KEYS,
+  });
   if (!result.ok) {
     const error = new TemplateStoreError("TEMPLATE_RENDER_FAILED", t("template.render.failed", {
       name: template.name,

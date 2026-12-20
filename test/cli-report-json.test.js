@@ -302,3 +302,37 @@ test("迁移提示改走 stderr，不污染 --json stdout", () => {
     support.cleanup(dir);
   }
 });
+
+test("report --json 的多行 content 保持原文（S1–S6）", () => {
+  const dir = support.createSandbox();
+  try {
+    support.initGitRepo(dir, { author: "Alice", email: "alice@example.com", remote: REMOTE });
+    support.commit(dir, "a.txt", "real-commit", "2026-12-15T09:00:00+08:00");
+    support.runCli(dir, ["git", "add"]);
+
+    const notes = [
+      { date: "2026-12-15", createdAt: "2026-12-15T08:00:00+08:00", content: "第一行\n- 子项一\n- 子项二" },
+      { date: "2026-12-15", createdAt: "2026-12-15T08:01:00+08:00", content: "首行\n  - 子级符号" },
+      { date: "2026-12-15", createdAt: "2026-12-15T08:02:00+08:00", content: "- 首行列表符" },
+      { date: "2026-12-16", createdAt: "2026-12-16T08:00:00+08:00", content: "A\n\n- B\n- C" },
+      { date: "2026-12-16", createdAt: "2026-12-16T08:01:00+08:00", content: "尾空格  \n下一行\t" },
+      { date: "2026-12-16", createdAt: "2026-12-16T08:02:00+08:00", content: "CRLF\r\n- X" },
+    ];
+    patchNotes(dir, notes);
+
+    const result = support.runCli(dir, ["report", RANGE, "--json"]);
+    assert.strictEqual(result.status, 0, result.stderr);
+
+    const json = JSON.parse(result.stdout);
+    const contents = json.days
+      .flatMap((day) => day.items)
+      .filter((item) => item.type === "note")
+      .map((item) => item.content);
+    assert.deepStrictEqual(contents, notes.map((note) => note.content));
+
+    // 续行缩进只发生在文本视图：JSON 正文不应出现缩进后的形态
+    assert.ok(!result.stdout.includes(`${" ".repeat(10)}下一行`), result.stdout);
+  } finally {
+    support.cleanup(dir);
+  }
+});
