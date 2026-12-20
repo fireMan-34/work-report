@@ -1,5 +1,6 @@
 // 模板引擎：解析模板源、静态诊断与渲染；字段路径复用 B1 的 schema 白名单
 const i18n = require("../../i18n");
+const { indentContinuation } = require("../note-text");
 const { TEMPLATE_SCHEMA, parseTemplatePath, suggestField } = require("./schema");
 
 const MAX_DEPTH = 32;
@@ -691,11 +692,36 @@ function trimBlankLines(text) {
   return lines.length ? `${lines.join("\n")}\n` : "";
 }
 
+// 参数值在译文里的偏移：用哨兵占位，其余参数取真值以保持复数分支不变
+function paramOffset(translate, node, params, name) {
+  const marker = `\u0000${name}\u0000`;
+  const rendered = String(translate(node.key, { ...params, [name]: marker }));
+  const index = rendered.indexOf(marker);
+  return index === -1 ? null : index;
+}
+
+// 只对命中键的字符串参数按其在输出行内的起始列缩进续行
+function translateWithContinuation(translate, node, params, baseColumn) {
+  const adjusted = { ...params };
+  for (const param of node.params) {
+    const value = params[param.name];
+    if (typeof value !== "string") continue;
+    const offset = paramOffset(translate, node, params, param.name);
+    if (offset === null) continue;
+    adjusted[param.name] = indentContinuation(value, baseColumn + offset);
+  }
+  return String(translate(node.key, adjusted));
+}
+
 // 渲染不转义；值缺失为 null/undefined 时输出空串，换行只来自模板文本
 function renderTemplate(ast, payload, options = {}) {
   const diagnostics = [];
   const scopes = [payload];
   const schemaScopes = [TEMPLATE_SCHEMA];
+  // 默认关闭：未显式传入时输出与旧实现逐字节一致
+  const continuationIndentKeys = Array.isArray(options.continuationIndentKeys)
+    ? options.continuationIndentKeys
+    : [];
   let translate = options.t;
   let restore = null;
 
@@ -706,13 +732,22 @@ function renderTemplate(ast, payload, options = {}) {
   }
   if (!translate) translate = i18n.t;
 
+  // 跨递归帧共享的输出列：只有叶子输出计数，块返回的字符串已在内部计过
+  let column = 0;
+  function emit(chunk) {
+    const text = String(chunk);
+    const index = text.lastIndexOf("\n");
+    column = index === -1 ? column + text.length : text.length - index - 1;
+    return text;
+  }
+
   function renderNodes(nodes) {
     let out = "";
     for (const node of nodes) {
       if (!node) continue;
 
       if (node.type === "text") {
-        out += node.value;
+        out += emit(node.value);
         continue;
       }
       if (node.type === "comment" || node.type === "unknown") continue;
@@ -724,7 +759,7 @@ function renderTemplate(ast, payload, options = {}) {
           diagnostics.push(diagnostic);
           continue;
         }
-        out += toText(lookupPath(scopes, node.path));
+        out += emit(toText(lookupPath(scopes, node.path)));
         continue;
       }
 
@@ -811,7 +846,14 @@ function renderTemplate(ast, payload, options = {}) {
           const value = lookupPath(scopes, param.path);
           params[param.name] = value === null || value === undefined ? "" : value;
         }
-        if (valid) out += String(translate(node.key, params));
+        if (!valid) continue;
+
+        // 命中续行缩进键时按该参数在输出行内的起始列对齐续行
+        out += emit(
+          continuationIndentKeys.includes(node.key)
+            ? translateWithContinuation(translate, node, params, column)
+            : String(translate(node.key, params)),
+        );
       }
     }
     return out;
