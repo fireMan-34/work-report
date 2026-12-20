@@ -1,5 +1,6 @@
 // im 视图：全局时间线，无编号，笔记先于同时刻的提交
 const { NEXT_LINE } = require("../../../constants");
+const { indentContinuation } = require("../note-text");
 const {
   commitSuffix,
   imDayTitle,
@@ -24,7 +25,7 @@ function compareTimeline(a, b) {
 }
 
 function lineOf(event) {
-  if (event.kind === "note") return `- ${event.content}`;
+  if (event.kind === "note") return `- ${indentContinuation(event.content, 2)}`;
   return `- [${event.project}] ${event.subject}${subjectPlaceholder(event)}${commitSuffix(event)}`;
 }
 
