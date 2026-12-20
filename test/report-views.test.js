@@ -523,3 +523,148 @@ test("report week 输出不变，--view 非法值退出 2", () => {
     support.cleanup(dir);
   }
 });
+
+const S1 = "第一行\n- 子项一\n- 子项二";
+const S2 = "首行\n  - 子级符号";
+const S3 = "- 首行列表符";
+const S4 = "A\n\n- B\n- C";
+const S5 = "尾空格  \n下一行\t";
+const S6 = "CRLF\r\n- X";
+
+test("plain 日报：笔记续行按编号宽度缩进，S1–S6", () => {
+  const model = modelOf({
+    period: DAY_PERIOD,
+    days: [
+      day(
+        "2026-12-15",
+        [
+          { order: 1, content: S1 },
+          { order: 2, content: S2 },
+          { order: 3, content: S3 },
+          { order: 4, content: S4 },
+          { order: 5, content: S5 },
+          { order: 6, content: S6 },
+        ],
+        [{ order: 7, title: "C", tag: "", noiseKind: null }],
+      ),
+    ],
+  });
+
+  assert.strictEqual(
+    renderReport(toDailyReportInput(model)),
+    "1. 第一行\n   - 子项一\n   - 子项二\r\n" +
+      "2. 首行\n     - 子级符号\r\n" +
+      "3. - 首行列表符\r\n" +
+      "4. A\n\n   - B\n   - C\r\n" +
+      "5. 尾空格  \n   下一行\t\r\n" +
+      "6. CRLF\n   - X\r\n" +
+      "7. C\r\n",
+  );
+});
+
+test("plain 日报：第 10 项起前缀宽度 4", () => {
+  const notes = Array.from({ length: 10 }, (_, i) => ({
+    order: i + 1,
+    content: `笔记${i + 1}\n续行${i + 1}`,
+  }));
+  const model = modelOf({ period: DAY_PERIOD, days: [day("2026-12-15", notes)] });
+  const lines = renderReport(toDailyReportInput(model)).split("\r\n");
+
+  assert.strictEqual(lines[0], "1. 笔记1\n   续行1");
+  assert.strictEqual(lines[8], "9. 笔记9\n   续行9");
+  assert.strictEqual(lines[9], "10. 笔记10\n    续行10");
+  assert.strictEqual(lines[10], "");
+});
+
+test("plain 区间：笔记续行缩进，提交行不动", () => {
+  const model = modelOf({
+    period: { kind: "range", startDate: "2026-12-15", endDate: "2026-12-17", days: 3 },
+    days: [
+      day(
+        "2026-12-15",
+        [
+          { order: 1, content: S1 },
+          { order: 2, content: S4 },
+        ],
+        [{ order: 3, title: "w1", tag: "", noiseKind: null }],
+      ),
+      day("2026-12-17", [{ order: 4, content: S3 }]),
+    ],
+  });
+
+  assert.strictEqual(
+    renderRangeReport(toRangeReportInput(model, "T")),
+    "T\r\n【2026-12-15】\r\n" +
+      "1. 第一行\n   - 子项一\n   - 子项二\r\n" +
+      "2. A\n\n   - B\n   - C\r\n" +
+      "3. w1\r\n" +
+      "【2026-12-17】\r\n" +
+      "1. - 首行列表符\r\n",
+  );
+});
+
+test("im 视图：笔记续行缩进 2，提交行不动", () => {
+  const model = buildReportModel({
+    period: { kind: "day", startDate: "2026-12-15", endDate: "2026-12-15", days: 1 },
+    notes: [
+      { date: "2026-12-15", content: S1, createdAt: "2026-12-15T08:00:00+08:00" },
+      { date: "2026-12-15", content: S3, createdAt: "2026-12-15T09:00:00+08:00" },
+      { date: "2026-12-15", content: S5, createdAt: "2026-12-15T11:00:00+08:00" },
+    ],
+    projects: [
+      {
+        name: "p",
+        commits: [
+          {
+            hash: "h1",
+            subject: "c",
+            committerDate: "2026-12-15T10:00:00+08:00",
+            tag: "",
+            noiseKind: null,
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.strictEqual(
+    renderIm(model),
+    "12-15 工作日报\r\n" +
+      "- 第一行\n  - 子项一\n  - 子项二\r\n" +
+      "- - 首行列表符\r\n" +
+      "- [p] c\r\n" +
+      "- 尾空格  \n  下一行\t\r\n",
+  );
+});
+
+test("weekly 视图：笔记续行按编号宽度缩进，提交行不动", () => {
+  const model = buildReportModel({
+    period: { kind: "day", startDate: "2026-12-15", endDate: "2026-12-15", days: 1 },
+    notes: [
+      { date: "2026-12-15", content: S2, createdAt: "2026-12-15T08:00:00+08:00" },
+      { date: "2026-12-15", content: S6, createdAt: "2026-12-15T09:00:00+08:00" },
+    ],
+    projects: [
+      {
+        name: "p",
+        commits: [
+          {
+            hash: "h1",
+            subject: "c",
+            committerDate: "2026-12-15T10:00:00+08:00",
+            tag: "",
+            noiseKind: null,
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.strictEqual(
+    renderWeekly({ model, title: "T" }),
+    "T\r\n共 1 天有记录：2 条笔记，1 条提交\r\n12-15 周二\r\n" +
+      "1. 首行\n     - 子级符号\r\n" +
+      "2. CRLF\n   - X\r\n" +
+      "3. c\r\n",
+  );
+});
