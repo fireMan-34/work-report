@@ -1,4 +1,6 @@
 // 模板引擎：解析模板源、静态诊断与渲染；字段路径复用 B1 的 schema 白名单
+// 列追踪不变量：块节点的输出顺序必须与其内部 emit 顺序一致；只有叶子输出（text/path/i18n）
+// 计数，块递归返回的字符串已在内部计过，不得重复计数，否则续行缩进列号会偏移。
 const i18n = require("../../i18n");
 const { indentContinuation } = require("../note-text");
 const { TEMPLATE_SCHEMA, parseTemplatePath, suggestField } = require("./schema");
@@ -693,6 +695,7 @@ function trimBlankLines(text) {
 }
 
 // 参数值在译文里的偏移：用哨兵占位，其余参数取真值以保持复数分支不变
+// 当前每个参数多调一次 translate，只有一个参数时可忽略；将来多参数时应合并为一次调用
 function paramOffset(translate, node, params, name) {
   const marker = `\u0000${name}\u0000`;
   const rendered = String(translate(node.key, { ...params, [name]: marker }));
